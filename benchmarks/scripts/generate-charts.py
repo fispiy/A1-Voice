@@ -80,12 +80,43 @@ def external_chart(baselines, output):
     horizontal_bars("External judged benchmark snapshot", "Voice Arena public-set figures reported by Speakmac; A1 has not been scored by this judge", rows, 100, "%", output)
 
 
+def multilingual_chart(summary, output):
+    total = summary["case_count"]
+    parts = svg_start(
+        "Synthetic multilingual smoke test",
+        "22 installed macOS voices · wiring and script evidence, not native-speaker accuracy",
+        height=760)
+    cards = [
+        ("Manual hint exact", summary["manual_exact_matches"], BLUE),
+        ("Automatic exact", summary["automatic_exact_matches"], PURPLE),
+        ("Text language ID", summary["automatic_text_language_detection_matches"], GREEN),
+    ]
+    for i, (label, value, color) in enumerate(cards):
+        x = 72 + i * 354
+        parts += [f'<rect x="{x}" y="170" width="324" height="150" rx="22" fill="#FFFFFF"/>',
+                  text(x + 24, 213, label, 17, MUTED, 600),
+                  text(x + 24, 275, f"{value}/{total}", 44, color, 700)]
+    exact = [row["language"] for row in summary["cases"] if row["automatic_character_edits"] == 0]
+    edits = [f'{row["language"]} ({row["automatic_character_edits"]})' for row in summary["cases"] if row["automatic_character_edits"]]
+    detection_misses = [f'{row["language"]}→{row["automatic_detected_language"]}' for row in summary["cases"] if not row["automatic_detection_match"]]
+    parts += [text(72, 390, "Exact automatic transcripts", 20, INK, 700),
+              text(72, 428, " · ".join(exact), 20, GREEN, 600),
+              text(72, 490, "Automatic transcripts with literal character edits", 20, INK, 700),
+              text(72, 528, " · ".join(edits), 18, CORAL, 600),
+              text(72, 590, "Post-ASR text language-ID misses", 20, INK, 700),
+              text(72, 628, " · ".join(detection_misses), 18, PURPLE, 600),
+              text(72, 699, "Estonian, Latvian and Maltese were not exercised because matching macOS voices were unavailable.", 16, MUTED),
+              "</svg>"]
+    output.write_text("\n".join(parts) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--summary", type=Path, required=True)
     parser.add_argument("--baselines", type=Path, required=True)
     parser.add_argument("--presentation", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--multilingual", type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     summary = json.loads(args.summary.read_text())
@@ -105,6 +136,8 @@ def main():
     impact_chart(summary, args.output / "cleanup-impact.svg")
     cost_chart(config, args.output / "cost-comparison.svg")
     external_chart(baselines, args.output / "external-benchmark-context.svg")
+    if args.multilingual:
+        multilingual_chart(json.loads(args.multilingual.read_text()), args.output / "multilingual-smoke.svg")
 
 
 if __name__ == "__main__":

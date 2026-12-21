@@ -15,6 +15,8 @@ Full Vedu inference improved 8 clips, damaged 3 and left 140 unchanged by charac
 
 The shipped evidence gate invokes Vedu for explicit correction cues or absent final punctuation. On this run it routed 25 clips to Vedu and bypassed 126, preserving most of the measured error reduction. Its routed cleanup inference total was 29.027 seconds versus inference on all 151 clips. This is a post-hoc architecture optimization and must be confirmed on a new holdout before being treated as a general result.
 
+A separate raw-ASR rerun under `/usr/bin/time -l` completed all 151 clips in 29.24 seconds with 166,772,736 bytes maximum resident set size (159.0 MiB). This measures the evaluator process with Parakeet loaded, not the full UI plus optional cleanup/editor packs.
+
 Per-ID numeric deltas are in `benchmarks/results/a1-151-case-deltas.csv`; corpus text is intentionally not republished. Immutable raw predictions remain a local run artifact because the dataset is CC-BY-NC-4.0.
 
 ## Scientific boundary

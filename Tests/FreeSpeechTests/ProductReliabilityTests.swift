@@ -55,4 +55,10 @@ final class ProductReliabilityTests: XCTestCase {
         XCTAssertTrue(AudioCapture.shouldRemoveScratchFile(
             name: "a1-999999-dead.caf", modified: Date(), now: Date()))
     }
+
+    func testDecoderControlTokensNeverReachInsertion() {
+        XCTAssertTrue(LocalASREngine.containsDecoderControlToken("Παρακαλώ<unk> στείλτε"))
+        XCTAssertTrue(LocalASREngine.containsDecoderControlToken("hello <PAD> world"))
+        XCTAssertFalse(LocalASREngine.containsDecoderControlToken("Use <T> as the generic type."))
+    }
 }

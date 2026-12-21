@@ -16,6 +16,7 @@ public enum A1PipelineError: LocalizedError {
     case incompleteGeneration
     case promptTooLong
     case noSpeech
+    case invalidTranscript
 
     public var errorDescription: String? {
         switch self {
@@ -26,6 +27,7 @@ public enum A1PipelineError: LocalizedError {
         case .incompleteGeneration: return "The local model stopped before the draft was complete"
         case .promptTooLong: return "This draft could not be split safely for local cleanup"
         case .noSpeech: return "No speech was recognized"
+        case .invalidTranscript: return "Speech recognition returned an incomplete decoder token; try the manual language setting"
         }
     }
 }
@@ -93,8 +95,21 @@ public actor LocalASREngine {
     ) async throws -> ASRTranscription {
         guard let manager else { throw A1PipelineError.modelsMissing }
         var state = try TdtDecoderState()
-        let result = try await manager.transcribe(
+        var result = try await manager.transcribe(
             url, decoderState: &state, language: language.fluidLanguage)
+        if language == .automatic, Self.containsDecoderControlToken(result.text) {
+            let firstRecognition = Self.detectLanguage(in: result.text, requested: .automatic)
+            if let code = firstRecognition.code,
+               let retryLanguage = SpeechLanguagePreference(rawValue: code)?.fluidLanguage {
+                var retryState = try TdtDecoderState()
+                let retry = try await manager.transcribe(
+                    url, decoderState: &retryState, language: retryLanguage)
+                if !Self.containsDecoderControlToken(retry.text) { result = retry }
+            }
+        }
+        guard !Self.containsDecoderControlToken(result.text) else {
+            throw A1PipelineError.invalidTranscript
+        }
         let text = result.text
         let recognition = Self.detectLanguage(in: text, requested: language)
         return ASRTranscription(
@@ -111,6 +126,11 @@ public actor LocalASREngine {
         recognizer.processString(text)
         guard let best = recognizer.languageHypotheses(withMaximum: 1).first else { return (nil, nil) }
         return (best.key.rawValue, best.value)
+    }
+
+    static func containsDecoderControlToken(_ text: String) -> Bool {
+        ["<unk>", "<blank>", "<pad>", "<s>", "</s>"]
+            .contains(where: text.lowercased().contains)
     }
 }
 

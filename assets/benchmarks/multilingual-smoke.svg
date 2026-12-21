@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+<title id="title">Synthetic multilingual smoke test</title>
+<desc id="desc">22 installed macOS voices · wiring and script evidence, not native-speaker accuracy</desc>
+<rect width="100%" height="100%" rx="28" fill="#F8FAFF"/>
+<text x="72" y="82" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="38" font-weight="700" fill="#12213A">Synthetic multilingual smoke test</text>
+<text x="72" y="119" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" fill="#63708A">22 installed macOS voices · wiring and script evidence, not native-speaker accuracy</text>
+<rect x="72" y="170" width="324" height="150" rx="22" fill="#FFFFFF"/>
+<text x="96" y="213" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="17" font-weight="600" fill="#63708A">Manual hint exact</text>
+<text x="96" y="275" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="44" font-weight="700" fill="#2E52FA">13/22</text>
+<rect x="426" y="170" width="324" height="150" rx="22" fill="#FFFFFF"/>
+<text x="450" y="213" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="17" font-weight="600" fill="#63708A">Automatic exact</text>
+<text x="450" y="275" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="44" font-weight="700" fill="#8B45E7">13/22</text>
+<rect x="780" y="170" width="324" height="150" rx="22" fill="#FFFFFF"/>
+<text x="804" y="213" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="17" font-weight="600" fill="#63708A">Text language ID</text>
+<text x="804" y="275" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="44" font-weight="700" fill="#1B9A6C">19/22</text>
+<text x="72" y="390" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">Exact automatic transcripts</text>
+<text x="72" y="428" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="600" fill="#1B9A6C">cs · da · en · fi · fr · de · hu · it · pl · pt · ro · sk · es</text>
+<text x="72" y="490" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">Automatic transcripts with literal character edits</text>
+<text x="72" y="528" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="600" fill="#FF6157">bg (3) · hr (3) · nl (1) · el (1) · lt (6) · sl (9) · sv (3) · ru (1) · uk (10)</text>
+<text x="72" y="590" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">Post-ASR text language-ID misses</text>
+<text x="72" y="628" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="600" fill="#8B45E7">lt→sk · sl→ro · uk→ru</text>
+<text x="72" y="699" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="16" font-weight="400" fill="#63708A">Estonian, Latvian and Maltese were not exercised because matching macOS voices were unavailable.</text>
+</svg>

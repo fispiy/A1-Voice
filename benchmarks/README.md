@@ -37,3 +37,7 @@ Track ZER, AMEND, WER, character error, entity accuracy, self-correction accurac
 A1 may make a noninferiority claim only after predeclaring a practical margin and evaluating paired outputs on the same clips. Resample speakers with all their paired clips together and recompute pooled metrics. For higher-is-better ZER, the lower confidence bound of `A1 − comparator` must clear the negative margin. Overlapping individual intervals do not prove parity. The historical 151-row references (Wispr Flow 80.8%, Willow 77.5%) stay secondary; only the official scored manifest and private evaluation can support leaderboard comparisons.
 
 `competitor-baselines.json` records sources and dates. It is evidence metadata, not an A1 result.
+
+## Synthetic multilingual smoke test
+
+`make multilingual-smoke` uses installed macOS voices to exercise manual hints, Parakeet automatic mode, non-Latin scripts, cleanup bypass and post-ASR text language identification. It is deliberately labeled synthetic and may not be used as native-speaker accuracy evidence. The configuration and every sentence are checked in; outputs are placed under `work/`.

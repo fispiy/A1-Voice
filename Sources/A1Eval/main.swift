@@ -6,8 +6,9 @@ private struct ManifestItem: Decodable {
     let audio: String
     let intendedText: String
     let domain: String?
+    let language: String?
     enum CodingKeys: String, CodingKey {
-        case id, audio, domain
+        case id, audio, domain, language
         case intendedText = "intended_text"
     }
 }
@@ -67,6 +68,9 @@ private struct A1Eval {
         guard !input.isEmpty, ids.allSatisfy({ !$0.isEmpty }), Set(ids).count == ids.count else {
             throw EvaluationError.invalidManifest
         }
+        guard input.allSatisfy({ item in
+            item.language == nil || SpeechLanguagePreference(rawValue: item.language!) != nil
+        }) else { throw EvaluationError.invalidManifest }
         let outputURL = URL(fileURLWithPath: arguments[2])
         guard !FileManager.default.fileExists(atPath: outputURL.path) else {
             throw EvaluationError.outputAlreadyExists(outputURL.path)
@@ -88,8 +92,9 @@ private struct A1Eval {
         let encoder = JSONEncoder()
 
         for (index, item) in input.enumerated() {
+            let itemLanguage = item.language.flatMap(SpeechLanguagePreference.init(rawValue:)) ?? language
             let record = await evaluate(
-                item, asr: asr, cleanup: cleanup, profile: profile, language: language)
+                item, asr: asr, cleanup: cleanup, profile: profile, language: itemLanguage)
             output.write(try encoder.encode(record))
             output.write(Data("\n".utf8))
             try output.synchronize()

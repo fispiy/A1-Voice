@@ -12,6 +12,14 @@ After ASR, Natural Language identifies the returned text for UI reporting and cl
 
 This is transcription support, not a claim that all 25 languages have been independently quality-verified. Native-speaker benchmark evidence is still required.
 
+### Synthetic wiring evidence
+
+A reproducible smoke run exercised 22 languages for which this Mac had matching system voices; Estonian, Latvian and Maltese were unavailable. Manual and automatic modes each produced 13 literal exact transcripts. Natural Language classification of the returned text matched 19/22, confusing short Lithuanian, Slovenian and Ukrainian output with Slovak, Romanian and Russian respectively. This classifier is used conservatively for cleanup routing, not as a claim of audio-language truth.
+
+Automatic Greek initially emitted a literal `<unk>` token while the manual Greek script hint did not. A1 now detects decoder control tokens, retries automatic transcription once with the detected supported language's script filter, and fails safely if a control token remains. The repeat automatic Greek output contained no control token.
+
+The checked result is `benchmarks/results/a1-multilingual-synthetic-smoke.json`. Run `make multilingual-smoke` to create a fresh immutable local run. System TTS is useful for wiring and script preservation only; it cannot substitute for accents, code-switching, background noise or native-speaker evaluation.
+
 ## Phase 2 candidates
 
 Qwen 3.5 2B is Apache-2.0 and multilingual, but generative fluency is not enough to establish safe transcript cleanup. It must pass per-language tests for names, numbers, negation, correction intent and code-switching before activation.

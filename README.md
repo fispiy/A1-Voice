@@ -77,13 +77,18 @@ Pricing snapshot and primary links are stored in [`benchmarks/config/presentatio
 
 Phase 1 multilingual transcription is implemented for Parakeet's documented 25 languages. Global coverage through an optional Whisper large-v3-turbo pack and multilingual cleanup are researched, not silently bundled. See [multilingual architecture and roadmap](docs/MULTILINGUAL.md).
 
+![Synthetic multilingual smoke test](assets/benchmarks/multilingual-smoke.svg)
+
+The first wiring smoke run used 22 installed macOS synthetic voices: 13/22 automatic transcripts were literal exact matches and post-ASR text language identification matched 19/22. It also exposed an automatic Greek `<unk>` decoder token; A1 now retries once with the detected script hint and refuses any remaining decoder control token. Synthetic voices are not native-speaker evidence.
+
 ## Build, test and benchmark
 
 ```sh
 make build       # debug build
-make test        # 83 tests; live model tests are opt-in
+make test        # 84 tests; live model tests are opt-in
 make verify      # tests, release build, resources and privacy scan
 make benchmark   # download licensed diagnostic data and create an immutable run
+make multilingual-smoke # reproducible local synthetic wiring check
 make charts      # regenerate checked SVG figures from checked result JSON
 ```
 
