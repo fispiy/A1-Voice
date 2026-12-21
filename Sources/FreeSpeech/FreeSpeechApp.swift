@@ -26,7 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        // Keep A1 visible in the Dock so installation, relaunching and permission grants
+        // behave like a normal Mac app. The menu-bar control remains available as well.
+        NSApp.setActivationPolicy(.regular)
 
         overlay = OverlayController(model: model)
         model.overlay = overlay

@@ -23,6 +23,7 @@ struct AppContextSnapshot {
     let isTerminal: Bool
     let requiresExplicitInsertionReview: Bool
     let isReadableTarget: Bool
+    let allowsGuardedPaste: Bool
     let suggestedProfile: WritingProfile
     fileprivate let focusedElement: AXUIElement?
     fileprivate let windowElement: AXUIElement?
@@ -30,6 +31,7 @@ struct AppContextSnapshot {
 
 enum InsertionResult: Equatable {
     case inserted
+    case insertedUnverified
     case held(String)
     case unsupported(String)
     case rejected(String)
@@ -68,6 +70,8 @@ final class AppContextService {
         let secure = protectedApp || Self.isSecure(role: role, subrole: subrole)
         // Classification and app exclusion happen before any selection content is read.
         let readable = classificationSucceeded && pidMatches && !secure && !isTerminal
+        let allowsGuardedPaste = readable && DestinationCapabilityClassifier.allowsGuardedPaste(
+            appName: appName, bundleIdentifier: bundle, role: role, subrole: subrole)
         let range = readable ? Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: element) : nil
         let selected = readable && (range?.length ?? 0) > 0
             ? (Self.stringAttribute(kAXSelectedTextAttribute, from: element) ?? "") : ""
@@ -92,6 +96,7 @@ final class AppContextService {
             isTerminal: isTerminal,
             requiresExplicitInsertionReview: requiresReview,
             isReadableTarget: readable,
+            allowsGuardedPaste: allowsGuardedPaste,
             suggestedProfile: WritingProfile.suggested(appName: appName, bundle: bundle),
             focusedElement: element,
             windowElement: window)
@@ -143,11 +148,14 @@ final class AppContextService {
            identifier != Self.stringAttribute(kAXIdentifierAttribute, from: currentElement) {
             return .held("The destination control changed")
         }
-        guard let originalRange = original.selectedRange,
-              let currentRange = Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: currentElement),
-              originalRange == currentRange else {
-            return .held("The caret or selection moved")
+        guard let originalRange = original.selectedRange else {
+            guard !editing, original.allowsGuardedPaste else {
+                return .unsupported("This field does not expose a verifiable selection range")
+            }
+            return Self.guardedPaste(text, into: original, focusedElement: currentElement)
         }
+        guard let currentRange = Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: currentElement),
+              originalRange == currentRange else { return .held("The caret or selection moved") }
         if editing || originalRange.length > 0 {
             guard original.selectedText == Self.stringAttribute(kAXSelectedTextAttribute, from: currentElement) else {
                 return .held("The selected text changed")
@@ -185,6 +193,61 @@ final class AppContextService {
             return .uncertain("The destination changed around the insertion; check the field before copying")
         }
         return .inserted
+    }
+
+    /// Chromium-backed editors such as Codex can expose a stable focused control without
+    /// exposing AXSelectedTextRange. For those explicitly classified destinations, paste is
+    /// safer than replacing AXValue: it preserves the editor's own Markdown and undo model.
+    private static func guardedPaste(
+        _ text: String, into original: AppContextSnapshot, focusedElement originalFocusedElement: AXUIElement
+    ) -> InsertionResult {
+        let pasteboard = NSPasteboard.general
+        let savedItems = pasteboard.pasteboardItems?.map(PasteboardItemSnapshot.init)
+        pasteboard.clearContents()
+        guard pasteboard.setString(text, forType: .string) else {
+            restorePasteboard(savedItems, to: pasteboard)
+            return .rejected("A1 could not prepare the local paste operation")
+        }
+        let a1ChangeCount = pasteboard.changeCount
+        defer {
+            if pasteboard.changeCount == a1ChangeCount {
+                restorePasteboard(savedItems, to: pasteboard)
+            }
+        }
+
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else {
+            return .rejected("A1 could not create the paste event")
+        }
+        keyDown.flags = .maskCommand
+        keyUp.flags = .maskCommand
+        keyDown.postToPid(original.processIdentifier)
+        keyUp.postToPid(original.processIdentifier)
+
+        // Chromium consumes paste asynchronously. Keep the private payload alive briefly,
+        // then prove focus did not move before restoring the user's clipboard.
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.12))
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier == original.processIdentifier,
+              let currentElement = focusedElement(),
+              CFEqual(currentElement, originalFocusedElement) else {
+            return .uncertain("The destination changed while Codex handled the paste")
+        }
+        return .insertedUnverified
+    }
+
+    private static func restorePasteboard(
+        _ snapshots: [PasteboardItemSnapshot]?, to pasteboard: NSPasteboard
+    ) {
+        pasteboard.clearContents()
+        guard let snapshots else { return }
+        let items = snapshots.map { snapshot -> NSPasteboardItem in
+            let item = NSPasteboardItem()
+            for (type, data) in snapshot.values { item.setData(data, forType: type) }
+            return item
+        }
+        if !items.isEmpty { pasteboard.writeObjects(items) }
     }
 
     private static func focusedElement() -> AXUIElement? {
@@ -259,6 +322,16 @@ final class AppContextService {
     }
 }
 
+private struct PasteboardItemSnapshot {
+    let values: [NSPasteboard.PasteboardType: Data]
+
+    init(_ item: NSPasteboardItem) {
+        values = Dictionary(uniqueKeysWithValues: item.types.compactMap { type in
+            item.data(forType: type).map { (type, $0) }
+        })
+    }
+}
+
 enum DestinationRiskClassifier {
     /// Browser and Electron controls can keep the same Accessibility identity while the
     /// page, conversation, or workspace behind them changes. Unknown apps are classified
@@ -280,5 +353,22 @@ enum DestinationRiskClassifier {
         if webIdentityTokens.contains(where: identity.contains) { return true }
         let accessibilityRole = "\(role) \(subrole)".lowercased()
         return accessibilityRole.contains("webarea") || accessibilityRole.contains("browser")
+    }
+}
+
+enum DestinationCapabilityClassifier {
+    /// Keep fallback scope deliberately narrow until each application's undo and focus
+    /// behavior has been exercised. Password controls are excluded before this is called.
+    static func allowsGuardedPaste(
+        appName: String, bundleIdentifier: String, role: String, subrole: String
+    ) -> Bool {
+        let identity = "\(appName) \(bundleIdentifier)".lowercased()
+        guard identity.contains("com.openai.codex") || identity.contains("codex") else {
+            return false
+        }
+        let accessibilityRole = "\(role) \(subrole)".lowercased()
+        return !accessibilityRole.isEmpty
+            && !accessibilityRole.contains("secure")
+            && !accessibilityRole.contains("password")
     }
 }

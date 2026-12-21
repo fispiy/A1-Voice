@@ -62,6 +62,7 @@ private struct DictationPage: View {
     let showShortcuts: () -> Void
     @State private var mic = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var trusted = AXIsProcessTrusted()
+    private let permissionTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var sample = ""
     @FocusState private var practicing: Bool
 
@@ -108,6 +109,7 @@ private struct DictationPage: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh()
         }
+        .onReceive(permissionTimer) { _ in refresh() }
     }
 
     @ViewBuilder private var setup: some View {
@@ -140,6 +142,8 @@ private struct DictationPage: View {
                     refresh()
                 }.buttonStyle(.borderedProminent)
                 Button("Open Accessibility settings") { model.openPrivacySettings(.accessibility) }
+                Text("Running from \(Bundle.main.bundleURL.path)")
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             Button("Check again") { refresh() }.buttonStyle(.link)
         }

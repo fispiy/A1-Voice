@@ -9,12 +9,12 @@
     <key>CFBundleName</key><string>A1 Voice</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleShortVersionString</key><string>0.2.1</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>A1SourceRevision</key><string>development</string>
     <key>A1ReleaseChannel</key><string>Developer Alpha</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
-    <key>LSUIElement</key><true/>
+    <key>LSUIElement</key><false/>
     <key>NSMicrophoneUsageDescription</key><string>A1 Voice needs the microphone to transcribe your voice locally.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>A1 Voice can use Apple's local speech engine as an emergency fallback.</string>
 </dict>

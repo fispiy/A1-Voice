@@ -335,7 +335,7 @@ final class AppModel: ObservableObject {
             clearPendingEdit()
             activeSessionID = nil
             fail("Edit outcome uncertain: \(reason)")
-        case .inserted:
+        case .inserted, .insertedUnverified:
             performanceTrace?.mark(.accessibilityWriteVerified)
             clearPendingEdit()
             completeSuccess(replacement, sessionID: id)
@@ -376,6 +376,9 @@ final class AppModel: ObservableObject {
             fail("Insertion uncertain: \(reason)")
         case .inserted:
             performanceTrace?.mark(.accessibilityWriteVerified)
+            clearPendingInsertion()
+            completeSuccess(text, sessionID: id)
+        case .insertedUnverified:
             clearPendingInsertion()
             completeSuccess(text, sessionID: id)
         }
@@ -483,11 +486,21 @@ final class AppModel: ObservableObject {
         snapshot = contextService.capture()
         guard snapshot?.isSecure != true else { fail("A1 is disabled in secure fields"); return }
         guard snapshot?.isTerminal != true else { fail("A1 does not insert into terminal surfaces"); return }
-        guard snapshot?.isReadableTarget == true, let selectionRange = snapshot?.selectedRange else {
+        guard snapshot?.isReadableTarget == true else {
             fail("A1 could not verify this text field safely"); return
         }
-        if requestedMode == .dictation, selectionRange.length > 0 {
+        if requestedMode == .dictation,
+           let selectionRange = snapshot?.selectedRange,
+           selectionRange.length > 0 {
             fail("Clear the selection before dictating"); return
+        }
+        if requestedMode == .dictation,
+           snapshot?.selectedRange == nil,
+           snapshot?.allowsGuardedPaste != true {
+            fail("This text field does not support safe dictation insertion"); return
+        }
+        if requestedMode == .edit, snapshot?.selectedRange == nil {
+            fail("This app does not expose a verifiable text selection"); return
         }
         if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { fail("Select text to edit first"); return }
         mode = requestedMode
@@ -614,6 +627,8 @@ final class AppModel: ObservableObject {
             return
         case .inserted:
             performanceTrace?.mark(.accessibilityWriteVerified)
+        case .insertedUnverified:
+            break
         }
         completeSuccess(final, sessionID: sessionID)
     }
