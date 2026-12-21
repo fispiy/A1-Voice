@@ -5,6 +5,8 @@ enum A1Brand {
     static let cobalt = Color(red: 0.18, green: 0.32, blue: 0.98)
     static let coral = Color(red: 1.00, green: 0.38, blue: 0.34)
     static let ink = Color(red: 0.07, green: 0.08, blue: 0.13)
+    static let violet = Color(red: 0.48, green: 0.28, blue: 0.94)
+    static let hairline = Color.primary.opacity(0.10)
 
     static func menuBarImage() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in

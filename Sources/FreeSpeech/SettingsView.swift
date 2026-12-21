@@ -77,39 +77,69 @@ private struct DictationPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
+                statusHeader
                 if let draft = model.pendingDraft {
-                    GroupBox {
+                    A1Card(accent: A1Brand.coral) {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(draft.title).font(.headline)
+                            Label(draft.title, systemImage: "doc.text.magnifyingglass").font(.headline)
                             Text(draft.destination + " · " + draft.reason).foregroundStyle(.secondary)
                             Text(draft.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             HStack {
-                                Button("Copy and dismiss", action: model.copyPendingDraft)
                                 Button("Discard", role: .destructive, action: model.discardPendingDraft)
+                                Spacer()
+                                Button("Copy and dismiss", action: model.copyPendingDraft)
+                                    .buttonStyle(.borderedProminent).tint(A1Brand.cobalt)
                             }
-                        }.padding(8)
+                        }
                     }
                 } else if model.recentSuccessfulText != nil {
-                    Button("Copy last dictation", action: model.copyRecentSuccess)
+                    Button(action: model.copyRecentSuccess) {
+                        Label("Copy last dictation", systemImage: "doc.on.doc")
+                    }.buttonStyle(.bordered)
                 }
                 if model.pendingEditReplacement != nil || model.pendingInsertionText != nil {
                     Label("Review your draft in the floating panel.", systemImage: "doc.text")
                 }
-                Text(ready ? "Dictation" : "Set up dictation").font(.title.bold())
                 if ready { practice } else { setup }
                 if let issue = model.dictationHotKeyError {
-                    Text(issue).foregroundStyle(.secondary)
-                    Button("Choose shortcuts", action: showShortcuts)
+                    A1Card(accent: A1Brand.coral) {
+                        HStack {
+                            Label(issue, systemImage: "keyboard.badge.exclamationmark")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Choose shortcuts", action: showShortcuts)
+                        }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(28)
+            .frame(maxWidth: 760, alignment: .leading).padding(28)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh()
         }
         .onReceive(permissionTimer) { _ in refresh() }
+    }
+
+    private var statusHeader: some View {
+        HStack(spacing: 14) {
+            A1Logo(size: 46)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(ready ? "Ready when you are" : "Set up A1 Voice")
+                    .font(.title2.weight(.semibold))
+                Text(ready ? "Private dictation, entirely on this Mac." : "A few local permissions, then you’re ready.")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Label(ready ? "Offline" : "Setup", systemImage: ready ? "checkmark.circle.fill" : "circle.dotted")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(ready ? A1Brand.cobalt : .secondary)
+                .padding(.horizontal, 11).padding(.vertical, 7)
+                .background((ready ? A1Brand.cobalt : Color.secondary).opacity(0.10), in: Capsule())
+        }
+        .padding(.bottom, 4)
     }
 
     @ViewBuilder private var setup: some View {
@@ -151,63 +181,154 @@ private struct DictationPage: View {
     }
 
     @ViewBuilder private var practice: some View {
-        Label("Ready offline", systemImage: "checkmark.circle")
         if model.recentSuccessfulText != nil, !model.firstUseComplete {
-            GroupBox("One last safety check") {
+            A1Card(accent: A1Brand.coral) {
                 VStack(alignment: .leading, spacing: 10) {
+                    Label("One last safety check", systemImage: "arrow.uturn.backward.circle")
+                        .font(.headline)
                     Text("Return to the destination and press Command–Z once. The inserted sentence should disappear without changing anything else.")
                         .foregroundStyle(.secondary)
                     Button("Undo worked — finish setup", action: model.confirmFirstUseUndo)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).tint(A1Brand.cobalt)
                 }
-                .padding(6)
             }
         }
         if model.dictationHotKeyError == nil {
-            HStack {
-                Text(model.hotKeyBehavior == .hold ? "Hold to talk" : "Press to start and stop")
-                Spacer()
-                Button(model.dictationShortcut.label, action: showShortcuts)
+            A1Card(accent: A1Brand.violet) {
+                HStack(spacing: 14) {
+                    Image(systemName: "waveform")
+                        .font(.title3.weight(.semibold)).foregroundStyle(.white)
+                        .frame(width: 42, height: 42)
+                        .background(A1Brand.violet, in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.hotKeyBehavior == .hold ? "Hold to talk" : "Press to start and stop")
+                            .font(.headline)
+                        Text(model.hotKeyBehavior == .hold ? "Release to transcribe and insert." : "Press again when you finish speaking.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(action: showShortcuts) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "keyboard")
+                            Text(model.dictationShortcut.label).font(.body.monospaced().weight(.semibold))
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(A1Brand.cobalt.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(A1Brand.cobalt.opacity(0.28)))
+                    }.buttonStyle(.plain).accessibilityLabel("Change dictation shortcut")
+                }
             }
         }
-        Divider()
-        Picker("Spoken language", selection: $model.speechLanguage) {
-            ForEach(SpeechLanguagePreference.allCases) { lang in Text(lang.title).tag(lang) }
+        A1Card {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("Dictation settings", systemImage: "slider.horizontal.3")
+                    .font(.headline)
+                preferenceRow("Spoken language", icon: "character.bubble") {
+                    Picker("", selection: $model.speechLanguage) {
+                        ForEach(SpeechLanguagePreference.allCases) { lang in Text(lang.title).tag(lang) }
+                    }.labelsHidden().frame(width: 320)
+                }
+                Divider()
+                preferenceRow("Microphone", icon: "mic") {
+                    microphoneMenu.frame(width: 320)
+                }
+                microphoneGuidance
+                Divider()
+                preferenceRow("Writing style", icon: "text.alignleft") {
+                    Picker("", selection: $model.selectedProfile) {
+                        ForEach(WritingProfile.allCases) { profile in Text(profile.title).tag(profile) }
+                    }.labelsHidden().frame(width: 320)
+                }
+                HStack(spacing: 5) {
+                    Image(systemName: "globe")
+                    Text("Last detected · " + model.detectedLanguageLabel)
+                }.font(.caption).foregroundStyle(.secondary)
+            }
         }
-        microphonePicker
-        Picker("Writing style", selection: $model.selectedProfile) {
-            ForEach(WritingProfile.allCases) { profile in Text(profile.title).tag(profile) }
+        A1Card(accent: A1Brand.cobalt) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Try A1").font(.headline)
+                        Text("Click below, then dictate “Let’s meet at three.”")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if !sample.isEmpty {
+                        Button("Clear") { sample = "" }.buttonStyle(.borderless)
+                    }
+                }
+                TextEditor(text: $sample)
+                    .focused($practicing)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(12).frame(height: 126)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(practicing ? A1Brand.cobalt : A1Brand.hairline, lineWidth: practicing ? 1.5 : 1))
+                    .accessibilityLabel("Practice dictation")
+            }
         }
-        Text("Last language · " + model.detectedLanguageLabel).font(.caption).foregroundStyle(.secondary)
-        Text("Try a sentence").font(.headline)
-        Text("Click in the field and dictate “Let’s meet at three.” Use the menu bar if your shortcut is unavailable.")
-            .foregroundStyle(.secondary)
-        TextEditor(text: $sample)
-            .focused($practicing)
-            .padding(8).frame(height: 102)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(practicing ? Color.accentColor : Color.secondary.opacity(0.4)))
-            .accessibilityLabel("Practice dictation")
     }
 
-    @ViewBuilder private var microphonePicker: some View {
-        Picker("Microphone", selection: $model.microphonePreference) {
+    private func preferenceRow<Content: View>(
+        _ title: String, icon: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: icon).foregroundStyle(A1Brand.cobalt).frame(width: 20)
+            Text(title).fontWeight(.medium)
+            Spacer()
+            content()
+        }
+    }
+
+    private var microphoneMenu: some View {
+        Picker("", selection: $model.microphonePreference) {
             Text("Automatic · \(AudioCapture.resolvedInputDeviceName(preferredUID: nil))")
                 .tag("automatic")
             ForEach(model.inputDevices) { device in
                 Text(device.name + (device.isBluetooth ? " · Bluetooth" : "")).tag(device.id)
             }
-        }
+        }.labelsHidden()
+    }
+
+    @ViewBuilder private var microphoneGuidance: some View {
         if model.microphonePreference == "automatic",
            AudioCapture.inputDevices().contains(where: { $0.isBluetooth }),
            model.resolvedInputDevice?.isBuiltIn == true {
-            Text("AirPods stay available for music; A1 uses the Mac microphone to avoid Bluetooth clipping and call-quality audio.")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "airpodspro").foregroundStyle(A1Brand.cobalt)
+                Text("Keep listening through AirPods; A1 uses the Mac microphone for clearer words and no Bluetooth clipping.")
+            }.font(.caption).foregroundStyle(.secondary).padding(.leading, 31)
         } else if model.resolvedInputDevice?.isBluetooth == true {
-            Label("Bluetooth microphones may clip the first word and reduce accuracy. Automatic is recommended.",
-                  systemImage: "exclamationmark.triangle")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(A1Brand.coral)
+                Text("Bluetooth microphones may clip the first word. Automatic is recommended.")
+            }.font(.caption).foregroundStyle(.secondary).padding(.leading, 31)
         }
+    }
+
+    @ViewBuilder private var microphonePicker: some View {
+        preferenceRow("Microphone", icon: "mic") { microphoneMenu.frame(width: 320) }
+        microphoneGuidance
+    }
+}
+
+private struct A1Card<Content: View>: View {
+    var accent: Color? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(alignment: .leading) {
+                if let accent {
+                    Capsule().fill(accent).frame(width: 3).padding(.vertical, 12)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(A1Brand.hairline))
     }
 }
 

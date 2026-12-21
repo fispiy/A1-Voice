@@ -9,7 +9,7 @@ struct A1VoiceApp: App {
     var body: some Scene {
         Settings {
             SettingsView(model: appDelegate.model)
-                .frame(minWidth: 700, idealWidth: 760, minHeight: 480, idealHeight: 560)
+                .frame(minWidth: 760, idealWidth: 860, minHeight: 560, idealHeight: 680)
         }
     }
 }
@@ -129,12 +129,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window = settingsWindow
         } else {
             window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: 860, height: 680),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false)
             window.title = "A1 Voice"
-            window.minSize = NSSize(width: 700, height: 480)
+            window.minSize = NSSize(width: 760, height: 560)
             window.isReleasedWhenClosed = false
             window.setFrameAutosaveName("A1VoiceSettingsWindow")
             window.contentView = NSHostingView(rootView: SettingsView(model: model))
