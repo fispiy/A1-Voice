@@ -42,7 +42,25 @@ codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 mkdir -p "$DIST_DIR"
 ditto "$APP_DIR" "$DIST_DIR/A1 Voice.app"
 "$ROOT_DIR/scripts/create-applications-alias.sh" "$DIST_DIR/Applications"
-hdiutil create -volname "A1 Voice" -srcfolder "$DIST_DIR" -ov -format UDZO "$DMG_PATH"
+command -v create-dmg >/dev/null || {
+  echo "Install the free MIT-licensed packaging tool with: brew install create-dmg"
+  exit 1
+}
+create-dmg \
+  --volname "A1 Voice" \
+  --volicon "$ROOT_DIR/Resources/AppIcon.icns" \
+  --background "$ROOT_DIR/Resources/DMGBackground.png" \
+  --window-pos 180 120 \
+  --window-size 660 400 \
+  --text-size 13 \
+  --icon-size 112 \
+  --icon "A1 Voice.app" 180 215 \
+  --icon "Applications" 480 215 \
+  --hide-extension "A1 Voice.app" \
+  --filesystem APFS \
+  --no-internet-enable \
+  --overwrite \
+  "$DMG_PATH" "$DIST_DIR"
 
 echo "$APP_DIR"
 echo "$DMG_PATH"

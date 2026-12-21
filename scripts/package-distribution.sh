@@ -47,7 +47,24 @@ codesign --force --timestamp --options runtime --entitlements "$work/entitlement
 codesign --verify --deep --strict --verbose=2 "$app"
 "$PWD/scripts/create-applications-alias.sh" "$stage/Applications"
 dmg="$work/A1-Voice.dmg"
-hdiutil create -volname "A1 Voice" -srcfolder "$stage" -format UDZO "$dmg"
+command -v create-dmg >/dev/null || {
+  echo "Install the free MIT-licensed packaging tool with: brew install create-dmg"
+  exit 1
+}
+create-dmg \
+  --volname "A1 Voice" \
+  --volicon "$PWD/Resources/AppIcon.icns" \
+  --background "$PWD/Resources/DMGBackground.png" \
+  --window-pos 180 120 \
+  --window-size 660 400 \
+  --text-size 13 \
+  --icon-size 112 \
+  --icon "A1 Voice.app" 180 215 \
+  --icon "Applications" 480 215 \
+  --hide-extension "A1 Voice.app" \
+  --filesystem APFS \
+  --no-internet-enable \
+  "$dmg" "$stage"
 codesign --timestamp --sign "$A1_IDENTITY" "$dmg"
 codesign --verify --verbose=2 "$dmg"
 xcrun notarytool submit "$dmg" --keychain-profile "$A1_NOTARY_PROFILE" --wait --output-format json > "$work/status.json"

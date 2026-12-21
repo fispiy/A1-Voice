@@ -21,3 +21,16 @@ osascript \
 
 [[ -f "$destination" ]]
 file "$destination" | grep -q 'MacOS Alias file'
+
+# Finder on recent macOS versions can omit the system icon for aliases inside an APFS
+# disk image. Embed the canonical Applications folder icon so the drop target is obvious.
+icon_source="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/ApplicationsFolderIcon.icns"
+icon_work="$(mktemp -d /tmp/a1-applications-icon.XXXXXX)"
+cp "$icon_source" "$icon_work/ApplicationsFolderIcon.icns"
+sips -i "$icon_work/ApplicationsFolderIcon.icns" >/dev/null
+xcrun DeRez -only icns "$icon_work/ApplicationsFolderIcon.icns" > "$icon_work/icon.rsrc"
+xcrun Rez -append "$icon_work/icon.rsrc" -o "$destination"
+xcrun SetFile -a C "$destination"
+rm -rf -- "$icon_work"
+
+xattr -p com.apple.ResourceFork "$destination" >/dev/null

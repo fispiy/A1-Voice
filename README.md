@@ -49,9 +49,10 @@ Use an Apple silicon Mac with macOS 15+, Xcode with Swift 6.2 and Git. Allow spa
 ```sh
 git clone https://github.com/fispiy/A1-Voice.git
 cd A1-Voice
+brew install create-dmg
 make test
 make package
-open "outputs/A1 Voice.app"
+open "outputs/A1-Voice.dmg"
 ```
 
 1. Open A1 Voice from the menu bar. Install **Basic Dictation** (about 600 MB) and grant Microphone and Accessibility access.

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="400" viewBox="0 0 660 400">
+  <rect width="660" height="400" fill="#f5f5f7"/>
+  <text x="330" y="55" text-anchor="middle" fill="#1d1d1f"
+        font-family="Helvetica Neue, Helvetica, sans-serif" font-size="25" font-weight="600">
+    Install A1 Voice
+  </text>
+  <text x="330" y="84" text-anchor="middle" fill="#6e6e73"
+        font-family="Helvetica Neue, Helvetica, sans-serif" font-size="15">
+    Drag A1 Voice to Applications
+  </text>
+  <path d="M285 215 H370" fill="none" stroke="#6e6e73" stroke-width="5"
+        stroke-linecap="round"/>
+  <path d="M354 199 L371 215 L354 231" fill="none" stroke="#6e6e73"
+        stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
