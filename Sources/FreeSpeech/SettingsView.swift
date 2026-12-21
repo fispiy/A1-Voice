@@ -62,6 +62,7 @@ private struct DictationPage: View {
     let showShortcuts: () -> Void
     @State private var mic = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var trusted = AXIsProcessTrusted()
+    @State private var inputName = AudioCapture.defaultInputDeviceName()
     private let permissionTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var sample = ""
     @FocusState private var practicing: Bool
@@ -73,6 +74,7 @@ private struct DictationPage: View {
     private func refresh() {
         mic = AVCaptureDevice.authorizationStatus(for: .audio)
         trusted = AXIsProcessTrusted()
+        inputName = AudioCapture.defaultInputDeviceName()
     }
 
     var body: some View {
@@ -117,6 +119,8 @@ private struct DictationPage: View {
             .foregroundStyle(.secondary)
         PackRow(title: "Basic Dictation", subtitle: "Download once to dictate offline.",
                 size: "About 600 MB", state: model.corePack, action: model.installCorePack)
+        Label("Microphone · \(inputName)", systemImage: "mic")
+            .font(.caption).foregroundStyle(.secondary)
         if model.corePack == .ready {
             if mic != .authorized {
                 Label("Microphone", systemImage: "mic").font(.headline)
@@ -215,7 +219,7 @@ private struct ShortcutPage: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Text("Click a shortcut, then press any modifier-and-key combination or an F-key. macOS-reserved shortcuts are rejected without replacing your working shortcut.")
+            Text("Click a shortcut, then press a modifier by itself, a modifier-and-key combination, or an F-key. macOS-reserved shortcuts are reported as unavailable.")
                 .font(.caption).foregroundStyle(.secondary)
             SwiftUI.Section("Floating control") {
                 Picker("Position", selection: $model.overlayPlacement) {

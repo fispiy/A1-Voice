@@ -6,14 +6,16 @@ struct HotKeyChoice: RawRepresentable, Hashable, Identifiable {
     let keyCode: UInt32
     let modifiers: UInt32
     let keyName: String
+    let modifierOnly: Bool
 
     static let optionSpace = HotKeyChoice(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey), keyName: "Space")
     static let controlOptionSpace = HotKeyChoice(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey), keyName: "Space")
 
-    init(keyCode: UInt32, modifiers: UInt32, keyName: String) {
+    init(keyCode: UInt32, modifiers: UInt32, keyName: String, modifierOnly: Bool = false) {
         self.keyCode = keyCode
         self.modifiers = modifiers
         self.keyName = keyName
+        self.modifierOnly = modifierOnly
     }
 
     init?(rawValue: String) {
@@ -26,14 +28,15 @@ struct HotKeyChoice: RawRepresentable, Hashable, Identifiable {
             "f7": HotKeyChoice(keyCode: UInt32(kVK_F7), modifiers: 0, keyName: "F7")
         ]
         if let choice = legacy[rawValue] { self = choice; return }
-        let pieces = rawValue.split(separator: "|", maxSplits: 2).map(String.init)
-        guard pieces.count == 3, let keyCode = UInt32(pieces[0]), let modifiers = UInt32(pieces[1]) else {
+        let pieces = rawValue.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard pieces.count >= 3, let keyCode = UInt32(pieces[0]), let modifiers = UInt32(pieces[1]) else {
             return nil
-    }
-        self.init(keyCode: keyCode, modifiers: modifiers, keyName: pieces[2])
+        }
+        self.init(keyCode: keyCode, modifiers: modifiers, keyName: pieces[2],
+                  modifierOnly: pieces.count == 4 && pieces[3] == "modifier")
     }
 
-    var rawValue: String { "\(keyCode)|\(modifiers)|\(keyName)" }
+    var rawValue: String { "\(keyCode)|\(modifiers)|\(keyName)|\(modifierOnly ? "modifier" : "key")" }
     var id: String { rawValue }
     var label: String {
         var result = ""
@@ -41,16 +44,11 @@ struct HotKeyChoice: RawRepresentable, Hashable, Identifiable {
         if modifiers & UInt32(optionKey) != 0 { result += "⌥" }
         if modifiers & UInt32(shiftKey) != 0 { result += "⇧" }
         if modifiers & UInt32(cmdKey) != 0 { result += "⌘" }
-        return result + (result.isEmpty ? "" : " ") + keyName
+        return modifierOnly ? result : result + (result.isEmpty ? "" : " ") + keyName
     }
 
     init?(event: NSEvent) {
-        let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
-        var carbon: UInt32 = 0
-        if flags.contains(.control) { carbon |= UInt32(controlKey) }
-        if flags.contains(.option) { carbon |= UInt32(optionKey) }
-        if flags.contains(.shift) { carbon |= UInt32(shiftKey) }
-        if flags.contains(.command) { carbon |= UInt32(cmdKey) }
+        let carbon = Self.carbonModifiers(for: event.modifierFlags)
         let functionKeys = Set([UInt32(kVK_F1), UInt32(kVK_F2), UInt32(kVK_F3), UInt32(kVK_F4),
                                 UInt32(kVK_F5), UInt32(kVK_F6), UInt32(kVK_F7), UInt32(kVK_F8),
                                 UInt32(kVK_F9), UInt32(kVK_F10), UInt32(kVK_F11), UInt32(kVK_F12),
@@ -59,6 +57,32 @@ struct HotKeyChoice: RawRepresentable, Hashable, Identifiable {
         guard carbon != 0 || functionKeys.contains(UInt32(event.keyCode)) else { return nil }
         self.init(keyCode: UInt32(event.keyCode), modifiers: carbon,
                   keyName: Self.name(for: event))
+    }
+
+    static func modifierOnly(event: NSEvent) -> HotKeyChoice? {
+        let carbon = carbonModifiers(for: event.modifierFlags)
+        guard carbon != 0 else { return nil }
+        return HotKeyChoice(
+            keyCode: UInt32(event.keyCode), modifiers: carbon, keyName: "", modifierOnly: true)
+    }
+
+    static func eventFlags(for carbon: UInt32) -> NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if carbon & UInt32(controlKey) != 0 { flags.insert(.control) }
+        if carbon & UInt32(optionKey) != 0 { flags.insert(.option) }
+        if carbon & UInt32(shiftKey) != 0 { flags.insert(.shift) }
+        if carbon & UInt32(cmdKey) != 0 { flags.insert(.command) }
+        return flags
+    }
+
+    private static func carbonModifiers(for flags: NSEvent.ModifierFlags) -> UInt32 {
+        let relevant = flags.intersection([.control, .option, .shift, .command])
+        var carbon: UInt32 = 0
+        if relevant.contains(.control) { carbon |= UInt32(controlKey) }
+        if relevant.contains(.option) { carbon |= UInt32(optionKey) }
+        if relevant.contains(.shift) { carbon |= UInt32(shiftKey) }
+        if relevant.contains(.command) { carbon |= UInt32(cmdKey) }
+        return carbon
     }
 
     private static func name(for event: NSEvent) -> String {
@@ -96,6 +120,8 @@ final class RecorderButton: NSButton {
     var shortcut: HotKeyChoice = .optionSpace
     var onChange: ((HotKeyChoice) -> Void)?
     fileprivate var isRecording = false
+    private var pendingModifier: HotKeyChoice?
+    private var modifierCommit: DispatchWorkItem?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -115,10 +141,27 @@ final class RecorderButton: NSButton {
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == UInt16(kVK_Escape) { finish(); return }
+        modifierCommit?.cancel()
+        pendingModifier = nil
         guard let choice = HotKeyChoice(event: event) else { NSSound.beep(); return }
-        shortcut = choice
-        onChange?(choice)
-        finish()
+        commit(choice)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        guard isRecording else { super.flagsChanged(with: event); return }
+        modifierCommit?.cancel()
+        guard let choice = HotKeyChoice.modifierOnly(event: event) else {
+            if let pendingModifier { commit(pendingModifier) }
+            return
+        }
+        pendingModifier = choice
+        title = choice.label
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isRecording, let pending = self.pendingModifier else { return }
+            self.commit(pending)
+        }
+        modifierCommit = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -128,15 +171,28 @@ final class RecorderButton: NSButton {
     }
 
     private func finish() {
+        modifierCommit?.cancel()
+        modifierCommit = nil
+        pendingModifier = nil
         isRecording = false
         title = shortcut.label
         window?.makeFirstResponder(nil)
+    }
+
+    private func commit(_ choice: HotKeyChoice) {
+        shortcut = choice
+        onChange?(choice)
+        finish()
     }
 }
 
 final class GlobalHotKey {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
+    private var globalMonitor: Any?
+    private var localMonitor: Any?
+    private var modifierFlags: NSEvent.ModifierFlags = []
+    private var modifierIsDown = false
     private let onPress: () -> Void
     private let onRelease: (() -> Void)?
     private let identifier: EventHotKeyID
@@ -147,7 +203,34 @@ final class GlobalHotKey {
     ) {
         self.onPress = onPress
         self.onRelease = onRelease
+        identifier = EventHotKeyID(signature: OSType(0x41315643), id: id)
+        guard installCarbon(keyCode: keyCode, modifiers: modifiers) else { return nil }
+    }
+
+    init?(
+        id: UInt32, binding: HotKeyChoice,
+        onPress: @escaping () -> Void, onRelease: (() -> Void)? = nil
+    ) {
+        self.onPress = onPress
+        self.onRelease = onRelease
         identifier = EventHotKeyID(signature: OSType(0x41315643), id: id) // A1VC
+        if binding.modifierOnly {
+            modifierFlags = HotKeyChoice.eventFlags(for: binding.modifiers)
+            guard !modifierFlags.isEmpty else { return nil }
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                self?.handleModifier(event)
+            }
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                self?.handleModifier(event)
+                return event
+            }
+            guard globalMonitor != nil, localMonitor != nil else { return nil }
+        } else {
+            guard installCarbon(keyCode: binding.keyCode, modifiers: binding.modifiers) else { return nil }
+        }
+    }
+
+    private func installCarbon(keyCode: UInt32, modifiers: UInt32) -> Bool {
         var eventTypes = [
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))
@@ -176,10 +259,18 @@ final class GlobalHotKey {
             return noErr
         }, eventTypes.count, &eventTypes, pointer, &handlerRef)
 
-        guard status == noErr else { return nil }
+        guard status == noErr else { return false }
         guard RegisterEventHotKey(keyCode, modifiers, identifier, GetApplicationEventTarget(), 0, &hotKeyRef) == noErr else {
-            return nil
+            return false
         }
+        return true
+    }
+
+    private func handleModifier(_ event: NSEvent) {
+        let isDown = event.modifierFlags.intersection(modifierFlags) == modifierFlags
+        guard isDown != modifierIsDown else { return }
+        modifierIsDown = isDown
+        isDown ? onPress() : onRelease?()
     }
 
     convenience init?(id: UInt32, keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void) {
@@ -189,5 +280,7 @@ final class GlobalHotKey {
     deinit {
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
         if let handlerRef { RemoveEventHandler(handlerRef) }
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
     }
 }

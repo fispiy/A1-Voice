@@ -37,6 +37,9 @@ final class AppContextSafetyTests: XCTestCase {
         let custom = HotKeyChoice(keyCode: 0, modifiers: 2304, keyName: "A")
         XCTAssertEqual(HotKeyChoice(rawValue: custom.rawValue), custom)
         XCTAssertEqual(custom.label, "⌥⌘ A")
+        let optionOnly = HotKeyChoice(keyCode: 58, modifiers: 2048, keyName: "", modifierOnly: true)
+        XCTAssertEqual(HotKeyChoice(rawValue: optionOnly.rawValue), optionOnly)
+        XCTAssertEqual(optionOnly.label, "⌥")
     }
 
     func testMountedInstallerCopyIsDistinguishedFromApplicationsCopy() {

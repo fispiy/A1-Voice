@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Darwin
 import FluidAudio
 import HuggingFace
@@ -486,29 +487,53 @@ public final class AudioCapture: @unchecked Sendable {
 
     public init() { Self.removeAbandonedAudio() }
 
+    public static func defaultInputDeviceName() -> String {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != 0 else { return "No input device" }
+        address.mSelector = kAudioObjectPropertyName
+        var name: Unmanaged<CFString>?
+        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr else {
+            return "Unknown microphone"
+        }
+        return (name?.takeUnretainedValue() as String?) ?? "Unknown microphone"
+    }
+
     public func start() throws {
         cancel()
+        engine.reset()
         let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw A1PipelineError.noAudio }
         let directory = try Self.scratchDirectory()
         let url = directory.appendingPathComponent("a1-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString).caf")
-        let file = try AVAudioFile(forWriting: url, settings: format.settings)
         lock.lock()
-        self.file = file
+        self.file = nil
         writeFailed = false
         capturedFrames = 0
         lock.unlock()
         outputURL = url
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        // Passing nil adopts the format Core Audio supplies after the active route settles.
+        // This matters for AirPods, which can change Bluetooth profile and sample format when
+        // microphone capture begins while music is already playing.
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self else { return }
             self.lock.lock()
-            if let activeFile = self.file {
-                do {
+            do {
+                if self.file == nil {
+                    self.file = try AVAudioFile(forWriting: url, settings: buffer.format.settings)
+                }
+                if let activeFile = self.file {
                     try activeFile.write(from: buffer)
                     self.capturedFrames += AVAudioFramePosition(buffer.frameLength)
                 }
-                catch { self.writeFailed = true }
+            } catch {
+                self.writeFailed = true
             }
             self.lock.unlock()
             self.onLevel?(Self.level(buffer))

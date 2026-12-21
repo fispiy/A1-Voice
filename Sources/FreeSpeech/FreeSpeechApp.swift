@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dictationMenuItem?.title = "\(model.hotKeyBehavior == .hold ? "Hold to Dictate" : "Toggle Dictation")  \(dictation.label)"
         editingMenuItem?.title = "Edit Selection  \(editing.label)"
         hotKey = GlobalHotKey(
-            id: 1, keyCode: dictation.keyCode, modifiers: dictation.modifiers,
+            id: 1, binding: dictation,
             onPress: { [weak self] in
                 Task { @MainActor in self?.model.dictationHotKeyPressed() }
             },
@@ -109,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in self?.model.dictationHotKeyReleased() }
             })
         if dictation != editing {
-            editHotKey = GlobalHotKey(id: 2, keyCode: editing.keyCode, modifiers: editing.modifiers) { [weak self] in
+            editHotKey = GlobalHotKey(id: 2, binding: editing) { [weak self] in
                 Task { @MainActor in self?.model.toggleEditing() }
             }
         }
