@@ -4,9 +4,21 @@ import ApplicationServices
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum State: Equatable { case idle, listening, transcribing, cleaning, editing, reviewingEdit, success, error(String) }
+    enum State: Equatable { case idle, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, error(String) }
     enum Mode { case dictation, edit }
     enum PackState: Equatable { case notInstalled, installing, ready, failed(String) }
+    struct PendingDraft: Identifiable {
+        enum Outcome: String { case held, unsupported, rejected, uncertain, cleanupFailure }
+        let id = UUID()
+        let text: String
+        let outcome: Outcome
+        let reason: String
+        let destination: String
+        let createdAt: Date
+        var title: String {
+            outcome == .uncertain ? "Insertion unconfirmed — check the field before copying" : "Draft held for review"
+        }
+    }
     enum HotKeyBehavior: String, CaseIterable, Identifiable {
         case toggle, hold
         var id: String { rawValue }
@@ -21,27 +33,49 @@ final class AppModel: ObservableObject {
     @Published private(set) var cleanupPack: PackState = .notInstalled
     @Published private(set) var creatorPack: PackState = .notInstalled
     @Published private(set) var activeApplication = "No app selected"
-    @Published private(set) var pendingDraft: String?
+    @Published private(set) var pendingDraft: PendingDraft?
+    @Published private(set) var recentSuccessfulText: String?
     @Published private(set) var lastRawTranscript = ""
     @Published private(set) var lastFinalTranscript = ""
     @Published private(set) var pendingEditOriginal: String?
     @Published private(set) var pendingEditReplacement: String?
+    @Published private(set) var pendingInsertionText: String?
     @Published private(set) var hotKeyRegistrationError: String?
     @Published private(set) var historyError: String?
+    @Published private(set) var detectedLanguageLabel = "Not detected"
     @Published var selectedProfile: WritingProfile = WritingProfile(
         rawValue: UserDefaults.standard.string(forKey: "selectedProfile") ?? "") ?? .automatic {
             didSet { UserDefaults.standard.set(selectedProfile.rawValue, forKey: "selectedProfile") }
         }
     @Published var vocabularyText = UserDefaults.standard.string(forKey: "vocabulary") ?? ""
+    @Published var speechLanguage: SpeechLanguagePreference = SpeechLanguagePreference(
+        rawValue: UserDefaults.standard.string(forKey: "speechLanguage") ?? "") ?? .automatic {
+            didSet { UserDefaults.standard.set(speechLanguage.rawValue, forKey: "speechLanguage") }
+        }
     @Published var hotKeyBehavior: HotKeyBehavior = HotKeyBehavior(
         rawValue: UserDefaults.standard.string(forKey: "hotKeyBehavior") ?? "") ?? .toggle {
             didSet { UserDefaults.standard.set(hotKeyBehavior.rawValue, forKey: "hotKeyBehavior") }
+        }
+    @Published var dictationShortcut: HotKeyChoice = HotKeyChoice(
+        rawValue: UserDefaults.standard.string(forKey: "dictationShortcut") ?? "") ?? .optionSpace {
+            didSet {
+                UserDefaults.standard.set(dictationShortcut.rawValue, forKey: "dictationShortcut")
+                onShortcutChange?()
+            }
+        }
+    @Published var editingShortcut: HotKeyChoice = HotKeyChoice(
+        rawValue: UserDefaults.standard.string(forKey: "editingShortcut") ?? "") ?? .controlOptionSpace {
+            didSet {
+                UserDefaults.standard.set(editingShortcut.rawValue, forKey: "editingShortcut")
+                onShortcutChange?()
+            }
         }
     @Published var historyEnabled: Bool = UserDefaults.standard.object(forKey: "historyEnabled") as? Bool ?? false {
         didSet { UserDefaults.standard.set(historyEnabled, forKey: "historyEnabled") }
     }
 
     weak var overlay: OverlayController?
+    var onShortcutChange: (() -> Void)?
     private let asr = LocalASREngine()
     private let cleanup = LocalCleanupEngine()
     private let writer = LocalWritingEngine()
@@ -56,19 +90,13 @@ final class AppModel: ObservableObject {
     private var dismissWorkItem: DispatchWorkItem?
     private var transitionOwner = DeferredStateOwner<State>()
     private var pendingEditSnapshot: AppContextSnapshot?
+    private var pendingInsertionSnapshot: AppContextSnapshot?
+    private var recentSuccessWorkItem: DispatchWorkItem?
 
     init() {
         history = store.load()
         capture.onLevel = { [weak self] level in Task { @MainActor in self?.audioLevel = level } }
-        if UserDefaults.standard.bool(forKey: "corePackInstalled") {
-            Task { [weak self] in self?.installCorePack() }
-        }
-        if UserDefaults.standard.bool(forKey: "cleanupPackInstalled") {
-            Task { [weak self] in self?.installCleanupPack() }
-        }
-        if UserDefaults.standard.bool(forKey: "creatorPackInstalled") {
-            Task { [weak self] in self?.installCreatorPack() }
-        }
+        Task { [weak self] in await self?.reloadInstalledPacksFromDisk() }
     }
 
     var stateLabel: String {
@@ -79,6 +107,7 @@ final class AppModel: ObservableObject {
         case .cleaning: return "Polishing"
         case .editing: return "Rewriting"
         case .reviewingEdit: return "Review edit"
+        case .reviewingInsertion: return "Review destination"
         case .success: return "Done"
         case .error(let message): return message
         }
@@ -136,13 +165,31 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func reloadInstalledPacksFromDisk() async {
+        if UserDefaults.standard.bool(forKey: "corePackInstalled") {
+            corePack = .installing
+            do { try await asr.prepare(allowDownload: false); corePack = .ready }
+            catch { corePack = .failed("Installed Core Voice Pack could not be loaded offline: \(error.localizedDescription)") }
+        }
+        if UserDefaults.standard.bool(forKey: "cleanupPackInstalled") {
+            cleanupPack = .installing
+            do { try await cleanup.prepare(allowDownload: false); cleanupPack = .ready }
+            catch { cleanupPack = .failed("Installed Cleanup Pack could not be loaded offline: \(error.localizedDescription)") }
+        }
+        if UserDefaults.standard.bool(forKey: "creatorPackInstalled") {
+            creatorPack = .installing
+            do { try await writer.prepare(allowDownload: false); creatorPack = .ready }
+            catch { creatorPack = .failed("Installed Creator Pack could not be loaded offline: \(error.localizedDescription)") }
+        }
+    }
+
     func toggleDictation() { toggle(.dictation) }
     func toggleEditing() { toggle(.edit) }
     func dictationHotKeyPressed() {
         hotKeyBehavior == .hold ? beginHoldDictation() : toggleDictation()
     }
     func dictationHotKeyReleased() {
-        guard hotKeyBehavior == .hold, holdSessionID == activeSessionID, isListening else { return }
+        guard holdSessionID == activeSessionID, isListening else { return }
         holdSessionID = nil
         stopDictation()
     }
@@ -166,9 +213,18 @@ final class AppModel: ObservableObject {
         state = .transcribing
         pipelineTask = Task {
             do {
-                let raw = try await asr.transcribe(url)
+                let transcription = try await asr.transcribeDetailed(url, language: speechLanguage)
+                let raw = transcription.text
                 try? FileManager.default.removeItem(at: url)
                 guard !Task.isCancelled, activeSessionID == id else { return }
+                guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    lastRawTranscript = ""
+                    liveTranscript = ""
+                    lastFinalTranscript = ""
+                    fail(A1PipelineError.noSpeech.localizedDescription)
+                    return
+                }
+                detectedLanguageLabel = Self.languageLabel(for: transcription)
                 lastRawTranscript = raw
                 liveTranscript = raw
                 let output: String
@@ -181,10 +237,15 @@ final class AppModel: ObservableObject {
                 } else {
                     state = .cleaning
                     do {
-                        output = try await cleanup.clean(raw, profile: resolvedProfile, vocabulary: vocabulary)
+                        output = transcription.allowsEnglishCleanup
+                            ? try await cleanup.clean(raw, profile: resolvedProfile, vocabulary: vocabulary)
+                            : raw
                     } catch {
                         guard !Task.isCancelled, activeSessionID == id else { return }
-                        pendingDraft = raw
+                        holdDraft(
+                            raw, outcome: .cleanupFailure,
+                            reason: "Local cleanup failed; the complete raw transcript was preserved",
+                            snapshot: originalSnapshot)
                         liveTranscript = raw
                         lastFinalTranscript = raw
                         activeSessionID = nil
@@ -211,6 +272,9 @@ final class AppModel: ObservableObject {
         holdSessionID = nil
         snapshot = nil
         clearPendingEdit()
+        clearPendingInsertion()
+        lastRawTranscript = ""
+        lastFinalTranscript = ""
         capture.cancel(); state = .idle; liveTranscript = ""; audioLevel = 0; overlay?.hide()
     }
 
@@ -219,17 +283,19 @@ final class AppModel: ObservableObject {
               let original = pendingEditSnapshot, let id = activeSessionID else { return }
         switch contextService.insert(replacement, into: original, editing: true) {
         case .held(let reason):
-            pendingDraft = replacement
+            holdDraft(replacement, outcome: .held, reason: reason, snapshot: original)
             clearPendingEdit()
             activeSessionID = nil
             fail("Edit held: \(reason)")
         case .unsupported(let reason), .rejected(let reason):
-            pendingDraft = replacement
+            holdDraft(
+                replacement, outcome: reason.contains("unsupported") ? .unsupported : .rejected,
+                reason: reason, snapshot: original)
             clearPendingEdit()
             activeSessionID = nil
             fail("Edit not inserted: \(reason)")
         case .uncertain(let reason):
-            pendingDraft = replacement
+            holdDraft(replacement, outcome: .uncertain, reason: reason, snapshot: original)
             clearPendingEdit()
             activeSessionID = nil
             fail("Edit outcome uncertain: \(reason)")
@@ -249,19 +315,62 @@ final class AppModel: ObservableObject {
         overlay?.hide()
     }
 
+    func approvePendingInsertion() {
+        guard state == .reviewingInsertion, let text = pendingInsertionText,
+              let original = pendingInsertionSnapshot, let id = activeSessionID else { return }
+        switch contextService.insert(text, into: original, editing: false) {
+        case .held(let reason):
+            holdDraft(text, outcome: .held, reason: reason, snapshot: original)
+            clearPendingInsertion(); activeSessionID = nil
+            fail("Draft held: \(reason)")
+        case .unsupported(let reason):
+            holdDraft(text, outcome: .unsupported, reason: reason, snapshot: original)
+            clearPendingInsertion(); activeSessionID = nil
+            fail("Draft not inserted: \(reason)")
+        case .rejected(let reason):
+            holdDraft(text, outcome: .rejected, reason: reason, snapshot: original)
+            clearPendingInsertion(); activeSessionID = nil
+            fail("Draft not inserted: \(reason)")
+        case .uncertain(let reason):
+            holdDraft(text, outcome: .uncertain, reason: reason, snapshot: original)
+            clearPendingInsertion(); activeSessionID = nil
+            fail("Insertion uncertain: \(reason)")
+        case .inserted:
+            clearPendingInsertion()
+            completeSuccess(text, sessionID: id)
+        }
+    }
+
+    func cancelPendingInsertion() {
+        guard state == .reviewingInsertion else { return }
+        cancelDelayedUI()
+        activeSessionID = nil
+        clearPendingInsertion()
+        snapshot = nil
+        state = .idle
+        overlay?.hide()
+    }
+
     func shutdown() { cancelDictation() }
 
-    func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+    @discardableResult
+    func copy(_ text: String) -> Bool {
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.setString(text, forType: .string)
+    }
     func copyPendingDraft() {
         guard let pendingDraft else { return }
-        copy(pendingDraft)
-        discardPendingDraft()
+        if copy(pendingDraft.text) { discardPendingDraft() }
     }
     func discardPendingDraft() {
         pendingDraft = nil
         lastRawTranscript = ""
         lastFinalTranscript = ""
         snapshot = nil
+    }
+    func copyRecentSuccess() {
+        guard let recentSuccessfulText else { return }
+        _ = copy(recentSuccessfulText)
     }
     func clearHistory() {
         if store.clear() {
@@ -277,8 +386,8 @@ final class AppModel: ObservableObject {
             hotKeyRegistrationError = nil
         } else {
             let unavailable = [
-                dictationReady ? nil : "⌥ Space",
-                editingReady ? nil : "⌘⌥ Space"
+                dictationReady ? nil : dictationShortcut.label,
+                editingReady ? nil : editingShortcut.label
             ].compactMap { $0 }.joined(separator: " and ")
             hotKeyRegistrationError = "\(unavailable) could not be registered. Another app may already use it; menu controls remain available."
         }
@@ -308,12 +417,13 @@ final class AppModel: ObservableObject {
         pipelineTask = nil
         guard pendingDraft == nil else { fail("Review or discard the pending draft first"); return }
         guard pendingEditReplacement == nil else { fail("Approve or cancel the pending edit first"); return }
+        guard pendingInsertionText == nil else { fail("Approve or cancel the pending insertion first"); return }
         guard corePack == .ready else { fail("Install the Core Voice Pack"); return }
         guard requestedMode != .edit || creatorPack == .ready else { fail("Install the Creator Pack"); return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { fail("Allow Microphone access"); return }
         snapshot = contextService.capture()
         guard snapshot?.isSecure != true else { fail("A1 is disabled in secure fields"); return }
-        guard snapshot?.isTerminal != true else { fail("Terminal dictation opens as a review draft"); return }
+        guard snapshot?.isTerminal != true else { fail("A1 does not insert into terminal surfaces"); return }
         guard snapshot?.isReadableTarget == true, let selectionRange = snapshot?.selectedRange else {
             fail("A1 could not verify this text field safely"); return
         }
@@ -335,6 +445,15 @@ final class AppModel: ObservableObject {
         holdSessionID = isListening ? activeSessionID : nil
     }
 
+    private static func languageLabel(for result: ASRTranscription) -> String {
+        guard let code = result.detectedLanguageCode else { return "Automatic · uncertain" }
+        let name = Locale.current.localizedString(forLanguageCode: code)?.capitalized ?? code.uppercased()
+        if let confidence = result.detectionConfidence, result.requestedLanguage == .automatic {
+            return "\(name) · \(Int((confidence * 100).rounded()))% text confidence"
+        }
+        return name
+    }
+
     private func finish(_ text: String, sessionID: UUID, snapshot: AppContextSnapshot, mode: Mode) {
         guard activeSessionID == sessionID else { return }
         let final = mode == .edit && resolvedProfile == .code
@@ -350,19 +469,28 @@ final class AppModel: ObservableObject {
             overlay?.show()
             return
         }
+        if snapshot.requiresExplicitInsertionReview {
+            pendingInsertionText = final
+            pendingInsertionSnapshot = snapshot
+            state = .reviewingInsertion
+            overlay?.show()
+            return
+        }
         switch contextService.insert(final, into: snapshot, editing: mode == .edit) {
         case .held(let reason):
-            pendingDraft = final
+            holdDraft(final, outcome: .held, reason: reason, snapshot: snapshot)
             activeSessionID = nil
             fail("Draft held: \(reason)")
             return
         case .unsupported(let reason), .rejected(let reason):
-            pendingDraft = final
+            holdDraft(
+                final, outcome: reason.contains("unsupported") ? .unsupported : .rejected,
+                reason: reason, snapshot: snapshot)
             activeSessionID = nil
             fail("Draft not inserted: \(reason)")
             return
         case .uncertain(let reason):
-            pendingDraft = final
+            holdDraft(final, outcome: .uncertain, reason: reason, snapshot: snapshot)
             activeSessionID = nil
             fail("Insertion uncertain: \(reason)")
             return
@@ -373,6 +501,11 @@ final class AppModel: ObservableObject {
     }
 
     private func completeSuccess(_ final: String, sessionID: UUID) {
+        recentSuccessWorkItem?.cancel()
+        recentSuccessfulText = final
+        let expiry = DispatchWorkItem { [weak self] in self?.recentSuccessfulText = nil }
+        recentSuccessWorkItem = expiry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: expiry)
         if historyEnabled {
             let record = TranscriptRecord(text: final, createdAt: Date(), application: activeApplication, profile: resolvedProfile.rawValue)
             if store.save(record) {
@@ -392,6 +525,20 @@ final class AppModel: ObservableObject {
         pendingEditOriginal = nil
         pendingEditReplacement = nil
         pendingEditSnapshot = nil
+    }
+
+    private func clearPendingInsertion() {
+        pendingInsertionText = nil
+        pendingInsertionSnapshot = nil
+    }
+
+    private func holdDraft(
+        _ text: String, outcome: PendingDraft.Outcome, reason: String,
+        snapshot: AppContextSnapshot
+    ) {
+        pendingDraft = PendingDraft(
+            text: text, outcome: outcome, reason: reason,
+            destination: snapshot.applicationName, createdAt: Date())
     }
 
     private func fail(_ message: String) {

@@ -1,9 +1,11 @@
 import AVFoundation
+import Darwin
 import FluidAudio
 import HuggingFace
 import MLXHuggingFace
 import MLXLLM
 import MLXLMCommon
+import NaturalLanguage
 import Tokenizers
 
 public enum A1PipelineError: LocalizedError {
@@ -13,6 +15,7 @@ public enum A1PipelineError: LocalizedError {
     case audioWriteFailed
     case incompleteGeneration
     case promptTooLong
+    case noSpeech
 
     public var errorDescription: String? {
         switch self {
@@ -22,7 +25,43 @@ public enum A1PipelineError: LocalizedError {
         case .audioWriteFailed: return "The recording could not be saved safely"
         case .incompleteGeneration: return "The local model stopped before the draft was complete"
         case .promptTooLong: return "This draft could not be split safely for local cleanup"
+        case .noSpeech: return "No speech was recognized"
         }
+    }
+}
+
+public enum SpeechLanguagePreference: String, CaseIterable, Codable, Identifiable, Sendable {
+    case automatic = "auto"
+    case bulgarian = "bg", croatian = "hr", czech = "cs", danish = "da"
+    case dutch = "nl", english = "en", estonian = "et", finnish = "fi"
+    case french = "fr", german = "de", greek = "el", hungarian = "hu"
+    case italian = "it", latvian = "lv", lithuanian = "lt", maltese = "mt"
+    case polish = "pl", portuguese = "pt", romanian = "ro", slovak = "sk"
+    case slovenian = "sl", spanish = "es", swedish = "sv", russian = "ru"
+    case ukrainian = "uk"
+
+    public var id: String { rawValue }
+    public var title: String {
+        if self == .automatic { return "Automatic (25 languages)" }
+        return Locale.current.localizedString(forLanguageCode: rawValue)?.capitalized ?? rawValue.uppercased()
+    }
+
+    var fluidLanguage: Language? {
+        guard self != .automatic else { return nil }
+        return Language(rawValue: rawValue)
+    }
+}
+
+public struct ASRTranscription: Sendable {
+    public let text: String
+    public let requestedLanguage: SpeechLanguagePreference
+    public let detectedLanguageCode: String?
+    public let detectionConfidence: Double?
+
+    public var allowsEnglishCleanup: Bool {
+        if requestedLanguage == .english { return true }
+        if requestedLanguage != .automatic { return false }
+        return detectedLanguageCode == "en" && (detectionConfidence ?? 0) >= 0.80
     }
 }
 
@@ -32,19 +71,46 @@ public actor LocalASREngine {
     public init() {}
     public var isReady: Bool { manager != nil }
 
-    public func prepare() async throws {
+    public func prepare(allowDownload: Bool = true) async throws {
         guard manager == nil else { return }
+        let previousOfflineMode = ModelHub.offlineMode
+        ModelHub.offlineMode = !allowDownload
+        defer { ModelHub.offlineMode = previousOfflineMode }
         let models = try await AsrModels.downloadAndLoad(version: .v3)
         let manager = AsrManager()
         try await manager.loadModels(models)
         self.manager = manager
     }
 
-    public func transcribe(_ url: URL) async throws -> String {
+    public func transcribe(
+        _ url: URL, language: SpeechLanguagePreference = .automatic
+    ) async throws -> String {
+        try await transcribeDetailed(url, language: language).text
+    }
+
+    public func transcribeDetailed(
+        _ url: URL, language: SpeechLanguagePreference = .automatic
+    ) async throws -> ASRTranscription {
         guard let manager else { throw A1PipelineError.modelsMissing }
         var state = try TdtDecoderState()
-        let result = try await manager.transcribe(url, decoderState: &state, language: .english)
-        return result.text
+        let result = try await manager.transcribe(
+            url, decoderState: &state, language: language.fluidLanguage)
+        let text = result.text
+        let recognition = Self.detectLanguage(in: text, requested: language)
+        return ASRTranscription(
+            text: text, requestedLanguage: language,
+            detectedLanguageCode: recognition.code,
+            detectionConfidence: recognition.confidence)
+    }
+
+    private static func detectLanguage(
+        in text: String, requested: SpeechLanguagePreference
+    ) -> (code: String?, confidence: Double?) {
+        guard requested == .automatic else { return (requested.rawValue, 1) }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let best = recognizer.languageHypotheses(withMaximum: 1).first else { return (nil, nil) }
+        return (best.key.rawValue, best.value)
     }
 }
 
@@ -57,22 +123,63 @@ public actor LocalCleanupEngine {
 
     public var isReady: Bool { container != nil }
 
-    public func prepare() async throws {
+    public func prepare(allowDownload: Bool = true) async throws {
         guard container == nil else { return }
         // Keep Vedu's own tokenizer data, added tokens, and chat template. The pinned
         // artifact is BPE-compatible; only its Python class label is unknown to
         // Swift Transformers 1.3.0, so relax that single loader check locally.
         container = try await loadModelContainer(
-            from: #hubDownloader(),
+            from: A1HubDownloader(localFilesOnly: !allowDownload),
             using: VeduTokenizerLoader(),
             configuration: ModelConfiguration(id: Self.modelID, revision: Self.revision))
     }
 
+    public enum Decision: String, Codable, Sendable {
+        case deterministicOnly = "deterministic_only"
+        case acceptedModel = "accepted_model"
+        case rejectedModel = "rejected_model"
+    }
+
+    public enum ModelPolicy: Sendable { case whenNeeded, always }
+
+    public struct Result: Sendable {
+        public let deterministic: String
+        public let modelCandidate: String?
+        public let final: String
+        public let decision: Decision
+    }
+
     public func clean(_ raw: String, profile: WritingProfile, vocabulary: [String]) async throws -> String {
-        guard let container else { return TranscriptCleaner.clean(raw) }
+        try await cleanDetailed(
+            raw, profile: profile, vocabulary: vocabulary, modelPolicy: .whenNeeded).final
+    }
+
+    public func cleanDetailed(
+        _ raw: String, profile: WritingProfile, vocabulary: [String],
+        modelPolicy: ModelPolicy = .whenNeeded
+    ) async throws -> Result {
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw A1PipelineError.noSpeech
+        }
+        let deterministic = TranscriptCleaner.clean(raw)
+        guard modelPolicy == .always || CleanupRouting.shouldRunModel(on: raw) else {
+            return Result(
+                deterministic: deterministic, modelCandidate: nil, final: deterministic,
+                decision: .deterministicOnly)
+        }
+        guard let container else {
+            return Result(
+                deterministic: deterministic, modelCandidate: nil, final: deterministic,
+                decision: .deterministicOnly)
+        }
         let paragraphs = raw.components(separatedBy: "\n\n")
         var cleanedParagraphs: [String] = []
+        var invalidOutput = false
         for paragraph in paragraphs {
+            guard !paragraph.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                cleanedParagraphs.append("")
+                continue
+            }
             let chunks = try await fittedChunks(
                 paragraph, profile: profile, vocabulary: vocabulary, container: container)
             var outputs: [String] = []
@@ -89,11 +196,24 @@ public actor LocalCleanupEngine {
                     generateParameters: .init(maxTokens: maxTokens, temperature: 0),
                     additionalContext: ["enable_thinking": false])
                 let output = try await completeResponse(session, input: input)
-                outputs.append(VeduPrompt.visibleOutput(output, fallback: chunk))
+                if let visible = VeduPrompt.validatedVisibleOutput(output) {
+                    outputs.append(visible)
+                } else {
+                    invalidOutput = true
+                }
             }
             cleanedParagraphs.append(outputs.joined(separator: " "))
         }
-        return TranscriptCleaner.safeguard(raw: raw, candidate: cleanedParagraphs.joined(separator: "\n\n"))
+        guard !invalidOutput else {
+            return Result(
+                deterministic: deterministic, modelCandidate: nil, final: deterministic,
+                decision: .rejectedModel)
+        }
+        let candidate = cleanedParagraphs.joined(separator: "\n\n")
+        let final = TranscriptCleaner.safeguard(raw: raw, candidate: candidate)
+        return Result(
+            deterministic: deterministic, modelCandidate: candidate, final: final,
+            decision: final == candidate ? .acceptedModel : .rejectedModel)
     }
 
     private func promptTokenCount(_ input: String, container: ModelContainer) async throws -> Int {
@@ -122,6 +242,19 @@ public actor LocalCleanupEngine {
         let right = try await fittedChunks(
             split.1, profile: profile, vocabulary: vocabulary, container: container)
         return left + right
+    }
+}
+
+public enum CleanupRouting {
+    /// Evidence-gated fast path derived from the public 151-clip diagnostic set.
+    public static func shouldRunModel(on transcript: String) -> Bool {
+        let value = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return false }
+        let lower = value.lowercased()
+        let correctionCues = [", sorry,", " sorry,", ", i mean,", " i mean ", ", no,"]
+        if correctionCues.contains(where: lower.contains) { return true }
+        guard let last = value.last else { return false }
+        return !".!?…".contains(last)
     }
 }
 
@@ -194,8 +327,16 @@ public enum VeduPrompt {
             String(text[rightStart...]).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    public static func visibleOutput(_ output: String, fallback: String) -> String {
-        var clean = output.trimmingCharacters(in: .whitespacesAndNewlines)
+    public static func visibleOutput(
+        _ output: String, fallback: String, preserveWhitespace: Bool = false
+    ) -> String {
+        validatedVisibleOutput(output, preserveWhitespace: preserveWhitespace) ?? fallback
+    }
+
+    public static func validatedVisibleOutput(
+        _ output: String, preserveWhitespace: Bool = false
+    ) -> String? {
+        var clean = preserveWhitespace ? output : output.trimmingCharacters(in: .whitespacesAndNewlines)
         let reasoningPattern = #"(?s)<think>.*?</think>"#
         if let regex = try? NSRegularExpression(pattern: reasoningPattern) {
             while true {
@@ -204,13 +345,14 @@ public enum VeduPrompt {
                       let swiftRange = Range(match.range, in: clean) else { break }
                 clean.removeSubrange(swiftRange)
             }
-            clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !preserveWhitespace { clean = clean.trimmingCharacters(in: .whitespacesAndNewlines) }
         }
         let forbidden = [
             "<think>", "</think>", "<|im_start|>", "<|im_end|>",
             "<|assistant|>", "<|channel>", "<|analysis|>", "<|final|>"
         ]
-        return clean.isEmpty || forbidden.contains(where: clean.contains) ? fallback : clean
+        return clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || forbidden.contains(where: clean.contains) ? nil : clean
     }
 
     private static func safeVocabularyTerm(_ value: String) -> String? {
@@ -230,13 +372,18 @@ public actor LocalWritingEngine {
     public init() {}
     public var isReady: Bool { container != nil }
 
-    public func prepare() async throws {
+    public func prepare(allowDownload: Bool = true) async throws {
         guard container == nil else { return }
-        container = try await #huggingFaceLoadModelContainer(
+        container = try await loadModelContainer(
+            from: A1HubDownloader(localFilesOnly: !allowDownload),
+            using: #huggingFaceTokenizerLoader(),
             configuration: ModelConfiguration(id: Self.modelID, revision: Self.revision))
     }
 
     public func edit(selection: String, instruction: String, profile: WritingProfile) async throws -> String {
+        guard !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw A1PipelineError.noSpeech
+        }
         guard let container else { throw A1PipelineError.creatorMissing }
         let system = """
         You are A1 Voice, a private on-device writing editor. Apply the spoken instruction to the selected text.
@@ -250,9 +397,42 @@ public actor LocalWritingEngine {
             generateParameters: .init(maxTokens: 900, temperature: 0)
         )
         let output = try await completeResponse(session, input: prompt)
-        let visible = VeduPrompt.visibleOutput(output, fallback: "")
+        var visible = VeduPrompt.visibleOutput(
+            output, fallback: "", preserveWhitespace: profile == .code)
         guard !visible.isEmpty else { throw A1PipelineError.incompleteGeneration }
-        return profile == .code ? visible : visible.trimmingCharacters(in: .whitespacesAndNewlines)
+        if profile == .code {
+            visible = Self.preserveCodeBoundaries(generated: visible, original: selection)
+            return visible
+        }
+        return visible.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func preserveCodeBoundaries(generated: String, original: String) -> String {
+        let prefix = String(original.prefix { $0 == " " || $0 == "\t" })
+        var result = generated
+        if !prefix.isEmpty && !result.hasPrefix(prefix) { result = prefix + result }
+        let endedWithNewline = original.hasSuffix("\n")
+        if endedWithNewline && !result.hasSuffix("\n") { result += "\n" }
+        if !endedWithNewline {
+            while result.hasSuffix("\n") { result.removeLast() }
+        }
+        return result
+    }
+}
+
+private struct A1HubDownloader: Downloader {
+    let localFilesOnly: Bool
+    private let client = HubClient()
+
+    func download(
+        id: String, revision: String?, matching patterns: [String], useLatest: Bool,
+        progressHandler: @Sendable @escaping (Progress) -> Void
+    ) async throws -> URL {
+        guard let repo = Repo.ID(rawValue: id) else { throw A1PipelineError.modelsMissing }
+        return try await client.downloadSnapshot(
+            of: repo, revision: revision ?? "main", matching: patterns,
+            localFilesOnly: localFilesOnly,
+            progressHandler: { @MainActor progress in progressHandler(progress) })
     }
 }
 
@@ -379,11 +559,26 @@ public final class AudioCapture: @unchecked Sendable {
         guard let directory = try? scratchDirectory(),
               let files = try? FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
-        let cutoff = Date().addingTimeInterval(-3_600)
+        let now = Date()
         for url in files where url.lastPathComponent.hasPrefix("a1-") && url.pathExtension == "caf" {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            if modified < cutoff { try? FileManager.default.removeItem(at: url) }
+            if shouldRemoveScratchFile(name: url.lastPathComponent, modified: modified, now: now) {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
+    }
+
+    static func shouldRemoveScratchFile(name: String, modified: Date, now: Date) -> Bool {
+        guard name.hasPrefix("a1-"), name.hasSuffix(".caf") else { return false }
+        let components = name.split(separator: "-", maxSplits: 2)
+        guard components.count == 3, let pid = pid_t(components[1]) else {
+            return modified < now.addingTimeInterval(-3_600)
+        }
+        if pid == ProcessInfo.processInfo.processIdentifier { return false }
+        errno = 0
+        let result = kill(pid, 0)
+        let processIsGone = result == -1 && errno == ESRCH
+        return processIsGone || modified < now.addingTimeInterval(-3_600)
     }
 
     private static func level(_ buffer: AVAudioPCMBuffer) -> Float {

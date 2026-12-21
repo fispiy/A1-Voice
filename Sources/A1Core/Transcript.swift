@@ -23,11 +23,11 @@ public enum TranscriptCleaner {
 
         let replacements: [(String, String)] = [
             (#"(?i)\s+comma\b"#, ","),
-            (#"(?i)\s+period\b"#, "."),
-            (#"(?i)\s+question mark\b"#, "?"),
-            (#"(?i)\s+exclamation (?:mark|point)\b"#, "!"),
-            (#"(?i)\s+new paragraph\s+"#, "\n\n"),
-            (#"(?i)\s+new line\s+"#, "\n"),
+            (#"(?i)\s+period\s*$"#, "."),
+            (#"(?i)\s+question mark\s*$"#, "?"),
+            (#"(?i)\s+exclamation (?:mark|point)\s*$"#, "!"),
+            (#"\s+new paragraph\s+(?=\p{Lu})"#, "\n\n"),
+            (#"\s+new line\s+(?=\p{Lu})"#, "\n"),
             (#"[ \t]{2,}"#, " "),
             (#"\s+([,.!?])"#, "$1")
         ]
@@ -39,6 +39,7 @@ public enum TranscriptCleaner {
 
     /// Reject obvious model drift while preserving a useful deterministic fallback.
     public static func safeguard(raw: String, candidate: String) -> String {
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
         let cleaned = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return clean(raw) }
         let rawTokens = Set(raw.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }))
@@ -54,31 +55,45 @@ public enum TranscriptCleaner {
 
 enum MeaningIntegrity {
     private static let ignored: Set<String> = Set([
-        "um", "uh", "like", "comma", "period", "question", "mark", "exclamation",
-        "new", "paragraph", "line", "sorry", "wait", "actually", "scratch", "that",
-        "dot", "plus", "at"
+        "um", "uh", "comma", "period", "question", "mark", "exclamation",
+        "paragraph", "sorry", "wait", "actually", "scratch", "dot", "plus", "at"
     ]).union(Set(NumericIntegrity.numberWords))
 
     static func compatible(raw: String, candidate: String) -> Bool {
-        let source = meaningfulWords(raw)
+        let source = correctedMeaningfulWords(raw)
         let output = meaningfulWords(candidate)
-        guard polarity(raw) == polarity(candidate) else { return false }
+        guard polarity(correctionNormalized(raw)) == polarity(candidate),
+              typedLiteralsPreserved(raw: raw, candidate: candidate) else { return false }
 
         if raw.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") {
             guard candidate.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") else { return false }
         }
 
-        // Every distinct content span must survive, in its original order. This catches
-        // dropped clauses, changed names, flags, and role reversals without penalizing
-        // filler removal or number formatting.
-        var required: [String] = []
-        for word in source where !required.contains(word) { required.append(word) }
-        var cursor = output.startIndex
-        for word in required {
-            guard let match = output[cursor...].firstIndex(of: word) else { return false }
-            cursor = output.index(after: match)
-        }
-        return true
+        // Cleanup may remove fillers and correction fragments, but it may neither drop
+        // content nor introduce new commitments, recipients, answers, or clauses.
+        return source == output
+    }
+
+    private static func correctedMeaningfulWords(_ text: String) -> [String] {
+        let normalized = correctionNormalized(text)
+        let cues = [", sorry,", " sorry ", ". wait,", ", wait,", " actually ", " scratch that "]
+        guard let cue = cues.compactMap({ marker in normalized.lowercased().range(of: marker) })
+            .max(by: { $0.lowerBound < $1.lowerBound }) else { return meaningfulWords(normalized) }
+        let before = meaningfulWords(String(normalized[..<cue.lowerBound]))
+        let after = meaningfulWords(String(normalized[cue.upperBound...]))
+        guard !before.isEmpty, !after.isEmpty else { return meaningfulWords(normalized) }
+        var overlap = min(before.count, after.count)
+        while overlap > 0 && Array(before.suffix(overlap)) != Array(after.prefix(overlap)) { overlap -= 1 }
+        return before + after.dropFirst(overlap)
+    }
+
+    private static func correctionNormalized(_ text: String) -> String {
+        var result = text.replacingOccurrences(
+            of: #"(?i)\b[\p{L}]+,\s*no,\s*([\p{L}]+)"#,
+            with: "$1", options: .regularExpression)
+        result = result.replacingOccurrences(
+            of: #"(?i),\s*like,\s*"#, with: " ", options: .regularExpression)
+        return result
     }
 
     private static func meaningfulWords(_ text: String) -> [String] {
@@ -97,6 +112,20 @@ enum MeaningIntegrity {
             let word = String(normalized[range])
             return ignored.contains(word) ? nil : word
         }
+    }
+
+    private static func typedLiteralsPreserved(raw: String, candidate: String) -> Bool {
+        let pattern = #"--[A-Za-z0-9-]+|[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9]+"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        func literals(_ text: String) -> [String] {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            return regex.matches(in: text, range: range).compactMap { match in
+                Range(match.range, in: text).map { String(text[$0]) }
+            }
+        }
+        let required = literals(raw)
+        let output = literals(candidate)
+        return required.allSatisfy(output.contains)
     }
 
     private static func polarity(_ text: String) -> [String] {
@@ -148,7 +177,8 @@ enum NumericIntegrity {
     static func values(_ text: String) -> [String] {
         let normalized = text.lowercased()
             .replacingOccurrences(of: "’", with: "'")
-            .replacingOccurrences(of: #"(?<=\d)-(?=\d)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?<=\d),(?=\d)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?<=\d)[-–—](?=\d)"#, with: " to ", options: .regularExpression)
         let pattern = #"\d+(?:\.\d+)*|[\p{L}]+|[+-]"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let range = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
@@ -217,20 +247,26 @@ enum NumericIntegrity {
             if let value = small[word] {
                 current += value
             } else if word == "hundred" {
-                current = max(1, current) * 100
+                let multiplied = max(1, current).multipliedReportingOverflow(by: 100)
+                guard !multiplied.overflow else { return nil }
+                current = multiplied.partialValue
             } else if word == "thousand" {
-                total += max(1, current) * 1_000
+                let multiplied = max(1, current).multipliedReportingOverflow(by: 1_000)
+                let added = total.addingReportingOverflow(multiplied.partialValue)
+                guard !multiplied.overflow, !added.overflow else { return nil }
+                total = added.partialValue
                 current = 0
             } else {
                 return nil
             }
         }
-        return String(total + current)
+        let value = total.addingReportingOverflow(current)
+        return value.overflow ? nil : String(value.partialValue)
     }
 
     private static func correctedValues(_ text: String) -> [String]? {
         let lower = text.lowercased()
-        let cues = [" sorry ", ". wait,", ", wait,", " actually ", " scratch that "]
+        let cues = [", sorry,", " sorry ", ". wait,", ", wait,", " actually ", " scratch that "]
         guard let cue = cues.compactMap({ marker -> Range<String.Index>? in lower.range(of: marker) })
             .max(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
         let before = values(String(lower[..<cue.lowerBound]))
@@ -240,9 +276,17 @@ enum NumericIntegrity {
     }
 
     private static func spokenDigitRunLength(_ text: String) -> Int {
-        text.lowercased().split(whereSeparator: { !$0.isLetter }).reduce(into: 0) { count, word in
-            if digits[String(word)] != nil { count += 1 }
+        var longest = 0
+        var current = 0
+        for word in text.lowercased().split(whereSeparator: { !$0.isLetter }) {
+            if digits[String(word)] != nil {
+                current += 1
+                longest = max(longest, current)
+            } else {
+                current = 0
+            }
         }
+        return longest
     }
 
     private static func units(_ text: String) -> [String] {

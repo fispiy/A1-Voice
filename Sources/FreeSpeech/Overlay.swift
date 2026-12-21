@@ -28,6 +28,9 @@ final class OverlayController: NSObject {
 
     func show() {
         cancelScheduledHide()
+        let size = model.state == .reviewingEdit || model.state == .reviewingInsertion
+            ? NSSize(width: 520, height: 460) : NSSize(width: 92, height: 216)
+        window.setContentSize(size)
         position()
         window.orderFrontRegardless()
     }
@@ -64,6 +67,53 @@ struct VoiceCapsule: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
+        Group {
+            if model.state == .reviewingEdit,
+               let original = model.pendingEditOriginal,
+               let replacement = model.pendingEditReplacement {
+                editReview(original: original, replacement: replacement)
+            } else if model.state == .reviewingInsertion,
+                      let text = model.pendingInsertionText {
+                insertionReview(text: text)
+            } else {
+                compactCapsule
+            }
+        }
+    }
+
+    private func insertionReview(text: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Confirm browser destination", systemImage: "safari")
+                    .font(.headline)
+                Spacer()
+                Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
+            }
+            Text("A browser can reuse the same text field while switching tabs, pages, or conversations. Confirm that the intended destination is still visible before inserting.")
+                .font(.callout).foregroundStyle(.secondary)
+            ScrollView {
+                Text(text)
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 250, maxHeight: 250)
+            .background(.black.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel, action: model.cancelPendingInsertion)
+                Button("Insert here", action: model.approvePendingInsertion)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 510, height: 450)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.18)))
+    }
+
+    private var compactCapsule: some View {
         VStack(spacing: 14) {
             ZStack {
                 Circle()
@@ -97,18 +147,8 @@ struct VoiceCapsule: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(.white)
                         .accessibilityLabel("Finish dictation")
-                    } else if model.state == .reviewingEdit {
-                        Button(action: model.approvePendingEdit) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .bold))
-                                .frame(width: 30, height: 30)
-                                .background(.white.opacity(0.13), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white)
-                        .accessibilityLabel("Approve edit")
                     }
-                    Button(action: model.state == .reviewingEdit ? model.cancelPendingEdit : model.cancelDictation) {
+                    Button(action: model.cancelDictation) {
                         Image(systemName: "xmark")
                             .font(.system(size: 11, weight: .bold))
                             .frame(width: 30, height: 30)
@@ -125,6 +165,60 @@ struct VoiceCapsule: View {
         .frame(minHeight: 190)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 30).stroke(.white.opacity(0.16), lineWidth: 1))
+    }
+
+    private func editReview(original: String, replacement: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Review selected edit", systemImage: "text.badge.checkmark")
+                    .font(.headline)
+                Spacer()
+                Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                reviewColumn("Original", text: original, comparedTo: replacement)
+                reviewColumn("Replacement", text: replacement, comparedTo: original)
+            }
+            Text("Changed words, names and numbers are highlighted. A1 will re-check the original field and selection only when you apply.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel, action: model.cancelPendingEdit)
+                Button("Apply replacement", action: model.approvePendingEdit)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 510, height: 450)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.18)))
+    }
+
+    private func reviewColumn(_ title: String, text: String, comparedTo: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ScrollView {
+                Text(highlighted(text, comparedTo: comparedTo))
+                    .font(.body.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 260, maxHeight: 260)
+            .background(.black.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func highlighted(_ text: String, comparedTo: String) -> AttributedString {
+        var result = AttributedString(text)
+        let comparison = Set(comparedTo.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map { $0.lowercased() })
+        for word in text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+            guard !comparison.contains(word.lowercased()),
+                  let attributedRange = result.range(of: String(word)) else { continue }
+            result[attributedRange].backgroundColor = A1Brand.coral.opacity(0.28)
+            result[attributedRange].foregroundColor = .primary
+        }
+        return result
     }
 
     private var statusIcon: String {

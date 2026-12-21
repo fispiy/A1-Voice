@@ -16,8 +16,12 @@ struct AppContextSnapshot {
     let elementIdentifier: String?
     let windowTitle: String?
     let documentIdentifier: String?
+    let characterCount: Int?
+    let contextBefore: String?
+    let contextAfter: String?
     let isSecure: Bool
     let isTerminal: Bool
+    let requiresExplicitInsertionReview: Bool
     let isReadableTarget: Bool
     let suggestedProfile: WritingProfile
     fileprivate let focusedElement: AXUIElement?
@@ -44,16 +48,30 @@ final class AppContextService {
             .contains(where: terminalKey.contains)
         let protectedApp = ["1password", "bitwarden", "lastpass", "dashlane", "keepass", "passwords"]
             .contains(where: terminalKey.contains)
+        let requiresReview = [
+            "com.apple.safari", "com.google.chrome", "com.microsoft.edgemac",
+            "org.mozilla.firefox", "com.brave.browser", "com.operasoftware.opera",
+            "com.openai.codex", "com.tinyspeck.slackmacgap", "com.hnc.discord",
+            "com.microsoft.vscode", "notion.id"
+        ].contains(bundle.lowercased())
         let roleValue = Self.stringAttribute(kAXRoleAttribute, from: element)
         let subroleValue = Self.stringAttribute(kAXSubroleAttribute, from: element)
         let role = roleValue ?? ""
         let subrole = subroleValue ?? ""
         let classificationSucceeded = element != nil && roleValue != nil
+        var initialPID: pid_t = 0
+        let pidMatches = element != nil
+            && AXUIElementGetPid(element!, &initialPID) == .success
+            && initialPID == application?.processIdentifier
         let secure = protectedApp || Self.isSecure(role: role, subrole: subrole)
         // Classification and app exclusion happen before any selection content is read.
-        let readable = classificationSucceeded && !secure && !isTerminal
-        let selected = readable ? (Self.stringAttribute(kAXSelectedTextAttribute, from: element) ?? "") : ""
+        let readable = classificationSucceeded && pidMatches && !secure && !isTerminal
+        let range = readable ? Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: element) : nil
+        let selected = readable && (range?.length ?? 0) > 0
+            ? (Self.stringAttribute(kAXSelectedTextAttribute, from: element) ?? "") : ""
         let window = readable ? Self.elementAttribute(kAXWindowAttribute, from: element) : nil
+        let count = readable ? Self.intAttribute(kAXNumberOfCharactersAttribute, from: element) : nil
+        let context = Self.context(around: range, characterCount: count, element: element)
 
         return AppContextSnapshot(
             applicationName: appName,
@@ -61,12 +79,16 @@ final class AppContextService {
             processIdentifier: application?.processIdentifier ?? 0,
             role: role,
             selectedText: selected,
-            selectedRange: readable ? Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: element) : nil,
+            selectedRange: range,
             elementIdentifier: readable ? Self.stringAttribute(kAXIdentifierAttribute, from: element) : nil,
             windowTitle: readable ? Self.stringAttribute(kAXTitleAttribute, from: window) : nil,
             documentIdentifier: readable ? Self.stringAttribute(kAXDocumentAttribute, from: window) : nil,
+            characterCount: count,
+            contextBefore: context.before,
+            contextAfter: context.after,
             isSecure: secure,
             isTerminal: isTerminal,
+            requiresExplicitInsertionReview: requiresReview,
             isReadableTarget: readable,
             suggestedProfile: WritingProfile.suggested(appName: appName, bundle: bundle),
             focusedElement: element,
@@ -136,20 +158,29 @@ final class AppContextService {
             settable.boolValue else {
             return .unsupported("Direct insertion is unsupported in this field")
         }
-        guard AXUIElementSetAttributeValue(
-            currentElement, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
-            return .rejected("The destination rejected the insertion")
+        let writeError = AXUIElementSetAttributeValue(
+            currentElement, kAXSelectedTextAttribute as CFString, text as CFString)
+        guard writeError == .success else {
+            if writeError == .cannotComplete || writeError == .failure {
+                return .uncertain("Accessibility returned \(writeError.rawValue); the write may have completed. Check the field before copying")
+            }
+            return .rejected("The destination rejected the insertion (AX error \(writeError.rawValue))")
         }
-        guard let value = Self.stringAttribute(kAXValueAttribute, from: currentElement) else {
-            return .uncertain("The write returned success, but this control does not expose a verifiable value; check the field before copying")
-        }
-        let valueString = value as NSString
         let insertedLength = (text as NSString).length
-        guard originalRange.location >= 0,
-              originalRange.location + insertedLength <= valueString.length,
-              valueString.substring(with: NSRange(
-                location: originalRange.location, length: insertedLength)) == text else {
+        guard let originalCount = original.characterCount,
+              let currentCount = Self.intAttribute(kAXNumberOfCharactersAttribute, from: currentElement),
+              currentCount == originalCount - originalRange.length + insertedLength,
+              Self.stringForRange(
+                TextRange(location: originalRange.location, length: insertedLength),
+                from: currentElement) == text else {
             return .uncertain("The write returned success, but the destination value did not verify; check the field before copying")
+        }
+        let currentContext = Self.context(
+            around: TextRange(location: originalRange.location, length: insertedLength),
+            characterCount: currentCount, element: currentElement)
+        guard currentContext.before == original.contextBefore,
+              currentContext.after == original.contextAfter else {
+            return .uncertain("The destination changed around the insertion; check the field before copying")
         }
         return .inserted
     }
@@ -192,5 +223,36 @@ final class AppContextService {
         var range = CFRange()
         guard AXValueGetValue(axValue, .cfRange, &range) else { return nil }
         return TextRange(location: range.location, length: range.length)
+    }
+
+    private static func intAttribute(_ key: String, from element: AXUIElement?) -> Int? {
+        guard let element else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+        return (value as? NSNumber)?.intValue
+    }
+
+    private static func stringForRange(_ range: TextRange, from element: AXUIElement?) -> String? {
+        guard let element else { return nil }
+        var cfRange = CFRange(location: range.location, length: range.length)
+        guard let parameter = AXValueCreate(.cfRange, &cfRange) else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(
+            element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &value) == .success else { return nil }
+        return value as? String
+    }
+
+    private static func context(
+        around range: TextRange?, characterCount: Int?, element: AXUIElement?
+    ) -> (before: String?, after: String?) {
+        guard let range, let characterCount else { return (nil, nil) }
+        let beforeStart = max(0, range.location - 16)
+        let afterStart = range.location + range.length
+        return (
+            stringForRange(
+                TextRange(location: beforeStart, length: range.location - beforeStart), from: element),
+            stringForRange(
+                TextRange(location: afterStart, length: min(16, max(0, characterCount - afterStart))),
+                from: element))
     }
 }

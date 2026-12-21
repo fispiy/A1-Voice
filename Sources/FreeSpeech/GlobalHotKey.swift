@@ -1,5 +1,36 @@
 import Carbon
 
+enum HotKeyChoice: String, CaseIterable, Identifiable {
+    case optionSpace, controlSpace, controlOptionSpace, commandShiftSpace, f6, f7
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .optionSpace: return "⌥ Space"
+        case .controlSpace: return "⌃ Space"
+        case .controlOptionSpace: return "⌃⌥ Space"
+        case .commandShiftSpace: return "⌘⇧ Space"
+        case .f6: return "F6"
+        case .f7: return "F7"
+        }
+    }
+    var keyCode: UInt32 {
+        switch self {
+        case .f6: return UInt32(kVK_F6)
+        case .f7: return UInt32(kVK_F7)
+        default: return UInt32(kVK_Space)
+        }
+    }
+    var modifiers: UInt32 {
+        switch self {
+        case .optionSpace: return UInt32(optionKey)
+        case .controlSpace: return UInt32(controlKey)
+        case .controlOptionSpace: return UInt32(controlKey | optionKey)
+        case .commandShiftSpace: return UInt32(cmdKey | shiftKey)
+        case .f6, .f7: return 0
+        }
+    }
+}
+
 final class GlobalHotKey {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?

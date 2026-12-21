@@ -1,0 +1,12 @@
+{
+  "as_of": "2026-12-20",
+  "monthly_usd": {
+    "A1 Voice": 0,
+    "Wispr Flow Pro (annual equivalent)": 12,
+    "Willow Pro (annual equivalent)": 12
+  },
+  "sources": {
+    "Wispr Flow": "https://wisprflow.ai/pricing",
+    "Willow": "https://willowvoice.com/pricing"
+  }
+}

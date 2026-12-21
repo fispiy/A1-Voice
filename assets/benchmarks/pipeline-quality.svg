@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680" role="img" aria-labelledby="title desc">
+<title id="title">Pipeline word error rate</title>
+<desc id="desc">A1 stages on the same 151 clips</desc>
+<rect width="100%" height="100%" rx="28" fill="#F8FAFF"/>
+<text x="72" y="82" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="38" font-weight="700" fill="#12213A">Pipeline word error rate</text>
+<text x="72" y="119" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" fill="#63708A">A1 stages on the same 151 clips</text>
+<text x="366" y="208" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#12213A">Raw Parakeet</text>
+<rect x="390" y="180" width="710" height="34" rx="17" fill="#DCE2EE" opacity=".65"/>
+<rect x="390" y="180" width="576.9" height="34" rx="17" fill="#63708A"/>
+<text x="1118" y="207" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">20.3%</text>
+<text x="366" y="298" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#12213A">Vedu on every clip</text>
+<rect x="390" y="270" width="710" height="34" rx="17" fill="#DCE2EE" opacity=".65"/>
+<rect x="390" y="270" width="567.1" height="34" rx="17" fill="#2E52FA"/>
+<text x="1118" y="297" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">20.0%</text>
+<text x="366" y="388" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#12213A">Evidence-gated default</text>
+<rect x="390" y="360" width="710" height="34" rx="17" fill="#DCE2EE" opacity=".65"/>
+<rect x="390" y="360" width="572.0" height="34" rx="17" fill="#8B45E7"/>
+<text x="1118" y="387" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">20.1%</text>
+<text x="72" y="630" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="16" font-weight="400" fill="#63708A">Lower is better · exact Levenshtein scoring · 151 public diagnostic clips</text>
+</svg>

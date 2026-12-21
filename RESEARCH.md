@@ -6,7 +6,7 @@ Research snapshot: 2026-12-20. This is engineering research, not legal advice.
 
 The useful pattern behind modern dictation products is not a particular competitor's UI: invoke speech from any app, provide immediate recording feedback, turn disfluent speech into deliberate writing, and insert the result safely. A1 implements that workflow with original code, copy, interaction design, and artwork.
 
-The first release is deliberately narrow: Apple-silicon Macs, macOS 15+, and English. It includes app-aware dictation, personal vocabulary, selected-text voice editing, encrypted local history, an edge-mounted recording capsule, and local model management. Email support means drafting into the user's mail app; A1 never sends a message by itself.
+The first release is deliberately narrow in platform scope: Apple-silicon Macs and macOS 15+. Parakeet transcription exposes its documented 25 European languages; English alone currently receives quality-gated cleanup. It includes app-aware dictation, personal vocabulary, selected-text voice editing, encrypted local history, an edge-mounted recording capsule, and local model management. Email support means drafting into the user's mail app; A1 never sends a message by itself.
 
 ## Local model stack
 
@@ -28,10 +28,11 @@ The 1.0 gate is documented in `BENCHMARKS.md`. Before results meet that gate, bu
 
 ## Privacy and security boundary
 
-- Temporary audio is written to an app-owned, user-only Application Support scratch directory and removed immediately after transcription or cancellation; abandoned files older than one hour are purged on launch.
+- Temporary audio is written to an app-owned, user-only Application Support scratch directory and removed immediately after transcription or cancellation; files owned by a dead process are removed on launch, with a one-hour age fallback for malformed legacy names.
 - Transcript history is optional. When enabled, its text is AES-GCM encrypted in SQLite with a random key held in the user's Keychain.
 - Accessibility context is read only when dictation/editing is invoked. Password and secure text fields are refused.
 - A1 inserts only through a revalidated Accessibility text field. Clipboard fallback is disabled until app-specific tests can establish its outcome; unsupported destinations retain a recoverable in-memory draft.
+- Browser dictation requires an explicit nonactivating destination confirmation because a browser may reuse one Accessibility element across tab, route, or conversation changes.
 - Selected-text editing is bounded: the user selects text and speaks an instruction, then must approve an original/replacement preview. The original application, window, focused element, control role, range, and selection are checked again only at approval before replacement.
 
 The privacy promise should be checked in release CI with a dependency review, binary network-entitlement inspection, and an offline end-to-end test. Open source makes the boundary auditable; it does not replace those checks.

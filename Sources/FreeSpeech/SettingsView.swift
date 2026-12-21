@@ -26,14 +26,34 @@ private struct HomeView: View {
     @State private var practiceText = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack { VStack(alignment: .leading, spacing: 6) { Text("Say it. A1 writes it.").font(.system(size: 29, weight: .bold, design: .rounded)); Text("Private dictation and voice editing in every Mac app.").foregroundStyle(.secondary) }; Spacer(); A1Logo(size: 72) }
-            HStack(spacing: 14) { ShortcutCard(keys: "⌥  Space", title: "Dictate", detail: "Start or finish anywhere", color: A1Brand.cobalt); ShortcutCard(keys: "⌘⌥  Space", title: "Edit selection", detail: "Select text, then speak", color: A1Brand.coral) }
+            HStack { VStack(alignment: .leading, spacing: 6) { Text("Say it. A1 writes it.").font(.system(size: 29, weight: .bold, design: .rounded)); Text("Private dictation and voice editing in supported Mac text fields.").foregroundStyle(.secondary) }; Spacer(); A1Logo(size: 72) }
+            HStack(spacing: 14) { ShortcutCard(keys: model.dictationShortcut.label, title: "Dictate", detail: "Start or finish anywhere", color: A1Brand.cobalt); ShortcutCard(keys: model.editingShortcut.label, title: "Edit selection", detail: "Select text, then speak", color: A1Brand.coral) }
+            HStack {
+                Picker("Dictation shortcut", selection: $model.dictationShortcut) {
+                    ForEach(HotKeyChoice.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Editing shortcut", selection: $model.editingShortcut) {
+                    ForEach(HotKeyChoice.allCases) { Text($0.label).tag($0) }
+                }
+            }
             Picker("Dictation shortcut behavior", selection: $model.hotKeyBehavior) {
                 ForEach(AppModel.HotKeyBehavior.allCases) { behavior in
                     Text(behavior.title).tag(behavior)
                 }
             }
             .pickerStyle(.segmented)
+            HStack {
+                Picker("Spoken language", selection: $model.speechLanguage) {
+                    ForEach(SpeechLanguagePreference.allCases) { language in
+                        Text(language.title).tag(language)
+                    }
+                }
+                .frame(maxWidth: 320)
+                Spacer()
+                Text(model.detectedLanguageLabel).font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Automatic keeps Parakeet's native language detection. Manual choices apply FluidAudio's script filter. English cleanup runs only for manual English or confidently detected English; other speech is inserted without translation.")
+                .font(.caption).foregroundStyle(.secondary)
             if let hotKeyError = model.hotKeyRegistrationError {
                 Label(hotKeyError, systemImage: "keyboard.badge.exclamationmark")
                     .font(.caption)
@@ -58,8 +78,13 @@ private struct HomeView: View {
             }
             if let draft = model.pendingDraft {
                 VStack(alignment: .leading, spacing: 9) {
-                    Label("Draft held for review", systemImage: "exclamationmark.shield.fill").font(.headline)
-                    Text(draft).lineLimit(4).textSelection(.enabled)
+                    Label(draft.title, systemImage: "exclamationmark.shield.fill").font(.headline)
+                    Text("\(draft.destination) · \(draft.reason)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    ScrollView {
+                        Text(draft.text).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 130)
                     HStack {
                         Button("Copy and dismiss", action: model.copyPendingDraft)
                         Button("Discard", role: .destructive, action: model.discardPendingDraft)
@@ -68,20 +93,16 @@ private struct HomeView: View {
                 .padding(14)
                 .background(A1Brand.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
             }
+            if model.pendingDraft == nil, model.recentSuccessfulText != nil {
+                Button("Copy recent successful dictation", action: model.copyRecentSuccess)
+                    .font(.caption)
+            }
             if let original = model.pendingEditOriginal, let replacement = model.pendingEditReplacement {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Review selected edit", systemImage: "text.badge.checkmark").font(.headline)
-                    Text("Original").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    ScrollView { Text(original).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                        .frame(maxHeight: 90)
-                    Text("Replacement").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    ScrollView { Text(replacement).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                        .frame(maxHeight: 90)
-                    HStack {
-                        Button("Approve replacement", action: model.approvePendingEdit)
-                            .buttonStyle(.borderedProminent)
-                        Button("Cancel", role: .cancel, action: model.cancelPendingEdit)
-                    }
+                    Label("Edit review is open beside the original app", systemImage: "rectangle.on.rectangle")
+                        .font(.headline)
+                    Text("Keep the source field focused and use Apply or Cancel in the nonactivating review panel. Original: \(original.count) characters; replacement: \(replacement.count) characters.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(14)
                 .background(A1Brand.cobalt.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))

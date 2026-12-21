@@ -1,6 +1,6 @@
 # Quality gates
 
-The public diagnostic uses the downloadable 151-row Voice Arena set and publishes outputs, dataset revision, clip hashes, hardware, normalization, Zero Edit Rate, character error rate, WER, latency, and failures by domain. It is not labeled an official leaderboard reproduction because the current board scores 150 public and 607 private clips and the scored public ID manifest is not available in this checkout.
+The completed public diagnostic uses all 151 downloadable Voice Arena rows and publishes aggregate literal exact match, character error, WER, latency and non-text per-ID deltas. Corpus text and audio remain local. It is not labeled an official leaderboard reproduction because the current board scores 150 public and 607 private clips and the scored public ID manifest is not available in this checkout.
 
 The sourced competitor snapshot and exact run protocol live in `benchmarks/`. As of 2026-12-20, Voice Arena's 757-clip leaderboard reports Wispr Flow Canto-2 at 83.487% ZER / 0.313% AMEND and Willow at 76.750% / 0.647%. These are targets, not A1 results.
 
@@ -17,6 +17,11 @@ swift test --disable-sandbox
 # One-time multi-gigabyte integration test for all local model packs
 A1_LIVE_MODEL_TESTS=1 swift test --disable-sandbox --filter LiveModelTests
 
+# Reproduce the public diagnostic and all three stages
+make benchmark
+
 # Score keyed evaluator output; duplicate IDs and malformed records fail validation
-swift run a1-bench predictions.jsonl
+swift run a1-bench predictions.jsonl --stage raw
+swift run a1-bench predictions.jsonl --stage basic
+swift run a1-bench predictions.jsonl --stage vedu
 ```

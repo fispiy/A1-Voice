@@ -83,6 +83,24 @@ final class LiveModelTests: XCTestCase {
         }
     }
 
+    func testInstalledPacksReloadWithoutNetworkFallback() async throws {
+        guard ProcessInfo.processInfo.environment["A1_LIVE_OFFLINE_TESTS"] == "1" else {
+            throw XCTSkip("Set A1_LIVE_OFFLINE_TESTS=1 after installing all model packs.")
+        }
+        let asr = LocalASREngine()
+        let cleanup = LocalCleanupEngine()
+        let writer = LocalWritingEngine()
+        try await asr.prepare(allowDownload: false)
+        try await cleanup.prepare(allowDownload: false)
+        try await writer.prepare(allowDownload: false)
+        let speechReady = await asr.isReady
+        let cleanupReady = await cleanup.isReady
+        let writerReady = await writer.isReady
+        XCTAssertTrue(speechReady)
+        XCTAssertTrue(cleanupReady)
+        XCTAssertTrue(writerReady)
+    }
+
     private func milliseconds(since start: ContinuousClock.Instant) -> Int {
         let duration = start.duration(to: .now)
         return Int(duration.components.seconds * 1_000

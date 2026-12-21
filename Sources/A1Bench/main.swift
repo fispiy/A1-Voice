@@ -5,14 +5,19 @@ struct BenchmarkRecord: Decodable {
     let intendedText: String
     let prediction: String
     let status: String?
+    let rawTranscript: String?
+    let deterministicPrediction: String?
 
     enum CodingKeys: String, CodingKey {
         case id, prediction, status
         case intendedText = "intended_text"
+        case rawTranscript = "raw_transcript"
+        case deterministicPrediction = "deterministic_prediction"
     }
 }
 
 struct Metrics: Codable {
+    let stage: String
     let exactMatches: Int
     let cases: Int
     let failedCases: Int
@@ -38,8 +43,9 @@ func distance<T: Equatable>(_ lhs: [T], _ rhs: [T]) -> Int {
     return previous[rhs.count]
 }
 
-guard CommandLine.arguments.count == 2 else {
-    FileHandle.standardError.write(Data("usage: a1-bench predictions.jsonl\n".utf8))
+let arguments = CommandLine.arguments
+guard arguments.count >= 2 else {
+    FileHandle.standardError.write(Data("usage: a1-bench predictions.jsonl [--stage raw|basic|vedu] [--manifest manifest.jsonl]\n".utf8))
     exit(2)
 }
 
@@ -58,10 +64,43 @@ guard Set(ids).count == ids.count, ids.allSatisfy({ !$0.isEmpty }) else {
     exit(2)
 }
 
-let failed = records.filter { ($0.status ?? "ok") != "ok" }
-let exact = records.filter { ($0.status ?? "ok") == "ok" && $0.intendedText == $0.prediction }.count
+let stage: String = {
+    guard let index = arguments.firstIndex(of: "--stage"), arguments.indices.contains(index + 1) else { return "vedu" }
+    return arguments[index + 1]
+}()
+guard ["raw", "basic", "vedu"].contains(stage) else {
+    FileHandle.standardError.write(Data("stage must be raw, basic, or vedu\n".utf8))
+    exit(2)
+}
+if let index = arguments.firstIndex(of: "--manifest"), arguments.indices.contains(index + 1) {
+    struct ManifestID: Decodable { let id: String }
+    let expected = try String(contentsOfFile: arguments[index + 1], encoding: .utf8)
+        .split(whereSeparator: \.isNewline)
+        .map { try JSONDecoder().decode(ManifestID.self, from: Data($0.utf8)).id }
+    guard expected.count == records.count, Set(expected) == Set(ids) else {
+        FileHandle.standardError.write(Data("prediction IDs do not exactly match the manifest\n".utf8))
+        exit(2)
+    }
+}
+
+func selectedPrediction(_ record: BenchmarkRecord) -> String {
+    switch stage {
+    case "raw": return record.rawTranscript ?? ""
+    case "basic": return record.deterministicPrediction ?? ""
+    default: return record.prediction
+    }
+}
+func stageSucceeded(_ record: BenchmarkRecord) -> Bool {
+    switch stage {
+    case "raw", "basic": return record.status != "asr_error"
+    default: return (record.status ?? "ok") == "ok"
+    }
+}
+
+let failed = records.filter { !stageSucceeded($0) }
+let exact = records.filter { stageSucceeded($0) && $0.intendedText == selectedPrediction($0) }.count
 let effectivePredictions = records.map {
-    (($0.status ?? "ok") == "ok") ? $0.prediction : ""
+    stageSucceeded($0) ? selectedPrediction($0) : ""
 }
 let edits = zip(records, effectivePredictions).reduce(0) {
     $0 + distance(Array($1.0.intendedText), Array($1.1))
@@ -74,6 +113,7 @@ let wordPairs = zip(records, effectivePredictions).map {
 let wordEdits = wordPairs.reduce(0) { $0 + distance($1.0, $1.1) }
 let words = max(1, wordPairs.reduce(0) { $0 + $1.0.count })
 let metrics = Metrics(
+    stage: stage,
     exactMatches: exact,
     cases: records.count,
     failedCases: failed.count,

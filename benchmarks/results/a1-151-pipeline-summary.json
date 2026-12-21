@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "case_count": 151,
+  "stages": {
+    "raw": {
+      "character_edits": 3817,
+      "character_error_rate": 0.11071148881863271,
+      "word_edits": 1301,
+      "word_error_rate": 0.20312256049960967,
+      "exact_matches": 12,
+      "exact_match_rate": 0.07947019867549669
+    },
+    "basic": {
+      "character_edits": 3817,
+      "character_error_rate": 0.11071148881863271,
+      "word_edits": 1301,
+      "word_error_rate": 0.20312256049960967,
+      "exact_matches": 12,
+      "exact_match_rate": 0.07947019867549669
+    },
+    "vedu": {
+      "character_edits": 3765,
+      "character_error_rate": 0.10920323694056908,
+      "word_edits": 1279,
+      "word_error_rate": 0.19968774395003902,
+      "exact_matches": 12,
+      "exact_match_rate": 0.07947019867549669
+    }
+  },
+  "changes_vs_raw_by_character_edits": {
+    "basic": {
+      "improved": 0,
+      "damaged": 0,
+      "unchanged": 151
+    },
+    "vedu": {
+      "improved": 8,
+      "damaged": 3,
+      "unchanged": 140
+    }
+  },
+  "cleanup_decisions": {
+    "accepted_model": 70,
+    "rejected_model": 81
+  },
+  "evidence_gated_cleanup": {
+    "model_calls": 25,
+    "model_calls_avoided": 126,
+    "character_edits": 3775,
+    "character_error_rate": 0.10949328537865824,
+    "word_edits": 1290,
+    "word_error_rate": 0.20140515222482436,
+    "total_model_time_ms": 29027
+  },
+  "latency_ms": {
+    "asr_ms": {
+      "median": 151,
+      "p90": 332,
+      "p95": 418.0,
+      "max": 593
+    },
+    "deterministic_ms": {
+      "median": 0,
+      "p90": 0,
+      "p95": 0.0,
+      "max": 0
+    },
+    "vedu_ms": {
+      "median": 420,
+      "p90": 1002,
+      "p95": 2693.0,
+      "max": 3692
+    }
+  },
+  "notes": [
+    "Metrics use exact Levenshtein distance with no case or punctuation normalization.",
+    "Per-case output contains identifiers and numeric deltas, but no corpus or transcript text.",
+    "Vedu time is cleanup inference only; ASR and cleanup execute sequentially in the application."
+  ]
+}

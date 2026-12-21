@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680" role="img" aria-labelledby="title desc">
+<title id="title">What full Vedu cleanup changed</title>
+<desc id="desc">Per-clip character edits versus raw Parakeet · 151 clips</desc>
+<rect width="100%" height="100%" rx="28" fill="#F8FAFF"/>
+<text x="72" y="82" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="38" font-weight="700" fill="#12213A">What full Vedu cleanup changed</text>
+<text x="72" y="119" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" fill="#63708A">Per-clip character edits versus raw Parakeet · 151 clips</text>
+<rect x="72.0" y="210" width="55.9" height="72" fill="#1B9A6C"/>
+<rect x="127.9" y="210" width="979.1" height="72" fill="#2E52FA"/>
+<text x="617.4834437086092" y="255" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">Unchanged 140</text>
+<rect x="1107.0" y="210" width="21.0" height="72" fill="#FF6157"/>
+<rect x="72" y="310" width="16" height="16" rx="3" fill="#1B9A6C"/>
+<text x="97" y="324" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="16" font-weight="600" fill="#63708A">Improved 8</text>
+<rect x="252" y="310" width="16" height="16" rx="3" fill="#2E52FA"/>
+<text x="277" y="324" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="16" font-weight="600" fill="#63708A">Unchanged 140</text>
+<rect x="432" y="310" width="16" height="16" rx="3" fill="#FF6157"/>
+<text x="457" y="324" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="16" font-weight="600" fill="#63708A">Damaged 3</text>
+<text x="72" y="370" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#12213A">Evidence-gated app policy</text>
+<text x="72" y="414" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="28" font-weight="700" fill="#8B45E7">Runs cleanup on 25 clips; bypasses 126</text>
+<text x="72" y="458" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="400" fill="#12213A">CER 10.95% · WER 20.14%</text>
+<text x="72" y="535" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#63708A">The default policy targets explicit correction cues or missing final punctuation.</text>
+<text x="72" y="568" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#63708A">It preserves most measured quality gain without paying model latency on clean speech.</text>
+</svg>

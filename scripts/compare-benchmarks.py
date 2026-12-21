@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare an A1 score JSON from `a1-bench` with sourced public baselines."""
+"""Present methodologically distinct A1 and external metrics without subtraction."""
 
 import json
 import pathlib
@@ -14,19 +14,11 @@ def main() -> int:
     metrics = json.loads(pathlib.Path(sys.argv[1]).read_text())
     baselines = json.loads((root / "benchmarks" / "competitor-baselines.json").read_text())
     public = next(item for item in baselines["benchmarks"] if item["clips"] == 151)
-    score = metrics["exactMatchRate"]
     report = {
-        "a1_exact_match_rate": score,
-        "comparisons": [
-            {
-                "system": row["system"],
-                "baseline_zero_edit_rate": row["zero_edit_rate"],
-                "delta": score - row["zero_edit_rate"],
-                "meets_point_estimate": score >= row["zero_edit_rate"],
-            }
-            for row in public["results"]
-        ],
-        "warning": "Literal exact match is a diagnostic, not judged Zero Edit Rate or a parity claim. Use paired clips and speaker-clustered intervals.",
+        "a1_same_run_exact_metrics": metrics,
+        "external_judged_baselines": public,
+        "comparable": False,
+        "warning": "A1 literal exact-match/CER/WER and externally reported judged Zero Edit Rate are different estimands. No delta, ranking, or parity claim is calculated. Use paired outputs on the same scored manifest with the same judge protocol.",
     }
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
