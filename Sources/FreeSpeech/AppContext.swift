@@ -177,6 +177,18 @@ final class AppContextService {
             }
         }
 
+        // Chromium rich-text editors can advertise AXSelectedText as writable and return
+        // success without changing their DOM-backed value. Use the editor's normal paste
+        // command before attempting that unreliable Accessibility write. The destination,
+        // focus, process, window, role, identifier, and caret were all revalidated above.
+        if !editing, originalRange.length == 0, original.allowsGuardedPaste,
+           DestinationCapabilityClassifier.prefersGuardedPaste(
+               appName: original.applicationName,
+               bundleIdentifier: original.bundleIdentifier,
+               role: original.role) {
+            return Self.guardedPaste(text, into: original, focusedElement: currentElement)
+        }
+
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(
             currentElement, kAXSelectedTextAttribute as CFString, &settable) == .success,
@@ -245,7 +257,7 @@ final class AppContextService {
 
         // Chromium consumes paste asynchronously. Keep the private payload alive briefly,
         // then prove focus did not move before restoring the user's clipboard.
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.12))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.30))
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier == original.processIdentifier,
               let currentElement = focusedElement(),
@@ -391,6 +403,25 @@ enum DestinationCapabilityClassifier {
         }
         let editableRoles = ["textfield", "textarea", "searchfield", "combobox", "webarea", "group", "statictext"]
         return editableRoles.contains(where: accessibilityRole.contains)
+    }
+
+    /// Web rich-text editors (including Claude's Chromium editor) can report a successful
+    /// AXSelectedText write without applying it. Normal paste follows the editor's own DOM,
+    /// Markdown, and undo path, so prefer it after the full destination revalidation.
+    static func prefersGuardedPaste(
+        appName: String, bundleIdentifier: String, role: String
+    ) -> Bool {
+        let accessibilityRole = role.lowercased()
+        guard !accessibilityRole.contains("secure"), !accessibilityRole.contains("password") else {
+            return false
+        }
+        let identity = "\(appName) \(bundleIdentifier)".lowercased()
+        let browserTokens = [
+            "google chrome", "com.google.chrome", "chromium", "safari", "com.apple.safari",
+            "firefox", "edge", "brave", "opera", "vivaldi", "orion", "arc", "dia"
+        ]
+        return browserTokens.contains(where: identity.contains)
+            || accessibilityRole.contains("webarea")
     }
 
     /// Chromium renderer controls can omit AXWindow even while their stable element,

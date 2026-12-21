@@ -68,6 +68,17 @@ final class AppContextSafetyTests: XCTestCase {
             allowsGuardedPaste: true, currentWindowIsMissing: false))
     }
 
+    func testBrowserRichTextPrefersGuardedPaste() {
+        XCTAssertTrue(DestinationCapabilityClassifier.prefersGuardedPaste(
+            appName: "Google Chrome", bundleIdentifier: "com.google.Chrome", role: "AXTextArea"))
+        XCTAssertTrue(DestinationCapabilityClassifier.prefersGuardedPaste(
+            appName: "Unknown", bundleIdentifier: "org.example.web", role: "AXWebArea"))
+        XCTAssertFalse(DestinationCapabilityClassifier.prefersGuardedPaste(
+            appName: "TextEdit", bundleIdentifier: "com.apple.TextEdit", role: "AXTextArea"))
+        XCTAssertFalse(DestinationCapabilityClassifier.prefersGuardedPaste(
+            appName: "Safari", bundleIdentifier: "com.apple.Safari", role: "AXSecureTextField"))
+    }
+
     func testCustomShortcutPersistsAndLegacyDefaultMigrates() {
         XCTAssertEqual(HotKeyChoice(rawValue: "optionSpace"), .optionSpace)
         let custom = HotKeyChoice(keyCode: 0, modifiers: 2304, keyName: "A")
