@@ -17,6 +17,6 @@ swift test --disable-sandbox
 # One-time multi-gigabyte integration test for all local model packs
 A1_LIVE_MODEL_TESTS=1 swift test --disable-sandbox --filter LiveModelTests
 
-# Compare one reference and prediction per line
-swift run a1-bench references.txt predictions.txt
+# Score keyed evaluator output; duplicate IDs and malformed records fail validation
+swift run a1-bench predictions.jsonl
 ```

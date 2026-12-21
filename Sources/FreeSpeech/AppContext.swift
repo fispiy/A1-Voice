@@ -15,8 +15,10 @@ struct AppContextSnapshot {
     let selectedRange: TextRange?
     let elementIdentifier: String?
     let windowTitle: String?
+    let documentIdentifier: String?
     let isSecure: Bool
     let isTerminal: Bool
+    let isReadableTarget: Bool
     let suggestedProfile: WritingProfile
     fileprivate let focusedElement: AXUIElement?
     fileprivate let windowElement: AXUIElement?
@@ -25,6 +27,9 @@ struct AppContextSnapshot {
 enum InsertionResult: Equatable {
     case inserted
     case held(String)
+    case unsupported(String)
+    case rejected(String)
+    case uncertain(String)
 }
 
 @MainActor
@@ -32,16 +37,23 @@ final class AppContextService {
     func capture() -> AppContextSnapshot {
         let application = NSWorkspace.shared.frontmostApplication
         let element = Self.focusedElement()
-        let role = Self.stringAttribute(kAXRoleAttribute, from: element) ?? ""
-        let subrole = Self.stringAttribute(kAXSubroleAttribute, from: element) ?? ""
-        let secure = Self.isSecure(role: role, subrole: subrole)
-        let selected = secure ? "" : (Self.stringAttribute(kAXSelectedTextAttribute, from: element) ?? "")
         let appName = application?.localizedName ?? "Unknown app"
         let bundle = application?.bundleIdentifier ?? ""
-        let window = Self.elementAttribute(kAXWindowAttribute, from: element)
         let terminalKey = (appName + " " + bundle).lowercased()
         let isTerminal = ["terminal", "iterm", "warp", "alacritty", "kitty", "wezterm"]
             .contains(where: terminalKey.contains)
+        let protectedApp = ["1password", "bitwarden", "lastpass", "dashlane", "keepass", "passwords"]
+            .contains(where: terminalKey.contains)
+        let roleValue = Self.stringAttribute(kAXRoleAttribute, from: element)
+        let subroleValue = Self.stringAttribute(kAXSubroleAttribute, from: element)
+        let role = roleValue ?? ""
+        let subrole = subroleValue ?? ""
+        let classificationSucceeded = element != nil && roleValue != nil
+        let secure = protectedApp || Self.isSecure(role: role, subrole: subrole)
+        // Classification and app exclusion happen before any selection content is read.
+        let readable = classificationSucceeded && !secure && !isTerminal
+        let selected = readable ? (Self.stringAttribute(kAXSelectedTextAttribute, from: element) ?? "") : ""
+        let window = readable ? Self.elementAttribute(kAXWindowAttribute, from: element) : nil
 
         return AppContextSnapshot(
             applicationName: appName,
@@ -49,11 +61,13 @@ final class AppContextService {
             processIdentifier: application?.processIdentifier ?? 0,
             role: role,
             selectedText: selected,
-            selectedRange: secure ? nil : Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: element),
-            elementIdentifier: secure ? nil : Self.stringAttribute(kAXIdentifierAttribute, from: element),
-            windowTitle: secure ? nil : Self.stringAttribute(kAXTitleAttribute, from: window),
+            selectedRange: readable ? Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: element) : nil,
+            elementIdentifier: readable ? Self.stringAttribute(kAXIdentifierAttribute, from: element) : nil,
+            windowTitle: readable ? Self.stringAttribute(kAXTitleAttribute, from: window) : nil,
+            documentIdentifier: readable ? Self.stringAttribute(kAXDocumentAttribute, from: window) : nil,
             isSecure: secure,
             isTerminal: isTerminal,
+            isReadableTarget: readable,
             suggestedProfile: WritingProfile.suggested(appName: appName, bundle: bundle),
             focusedElement: element,
             windowElement: window)
@@ -65,6 +79,7 @@ final class AppContextService {
         guard !text.isEmpty else { return .held("The draft was empty") }
         guard !original.isSecure else { return .held("The original destination was protected") }
         guard !original.isTerminal else { return .held("Terminal drafts require review") }
+        guard original.isReadableTarget else { return .held("The destination could not be classified safely") }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier == original.processIdentifier,
               app.bundleIdentifier == original.bundleIdentifier else {
@@ -75,28 +90,41 @@ final class AppContextService {
               CFEqual(originalElement, currentElement) else {
             return .held("The focused text field changed")
         }
+        var elementPID: pid_t = 0
+        guard AXUIElementGetPid(currentElement, &elementPID) == .success,
+              elementPID == original.processIdentifier else {
+            return .held("The focused control belongs to a different process")
+        }
 
         let role = Self.stringAttribute(kAXRoleAttribute, from: currentElement) ?? ""
         let subrole = Self.stringAttribute(kAXSubroleAttribute, from: currentElement) ?? ""
         guard !Self.isSecure(role: role, subrole: subrole) else {
             return .held("The destination became protected")
         }
-        if let originalWindow = original.windowElement,
-           let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement),
-           !CFEqual(originalWindow, currentWindow) {
-            return .held("The destination window changed")
+        guard role == original.role else {
+            return .held("The destination control type changed")
         }
-        if original.windowTitle != Self.stringAttribute(kAXTitleAttribute, from: original.windowElement) {
+        guard let originalWindow = original.windowElement,
+              let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement),
+              CFEqual(originalWindow, currentWindow) else {
+            return .held("The destination window is unavailable or changed")
+        }
+        if original.windowTitle != Self.stringAttribute(kAXTitleAttribute, from: currentWindow) {
             return .held("The destination view changed")
+        }
+        if original.documentIdentifier != Self.stringAttribute(kAXDocumentAttribute, from: currentWindow) {
+            return .held("The destination document changed")
         }
         if let identifier = original.elementIdentifier,
            identifier != Self.stringAttribute(kAXIdentifierAttribute, from: currentElement) {
             return .held("The destination control changed")
         }
-        guard original.selectedRange == Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: currentElement) else {
+        guard let originalRange = original.selectedRange,
+              let currentRange = Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: currentElement),
+              originalRange == currentRange else {
             return .held("The caret or selection moved")
         }
-        if editing {
+        if editing || originalRange.length > 0 {
             guard original.selectedText == Self.stringAttribute(kAXSelectedTextAttribute, from: currentElement) else {
                 return .held("The selected text changed")
             }
@@ -106,11 +134,22 @@ final class AppContextService {
         guard AXUIElementIsAttributeSettable(
             currentElement, kAXSelectedTextAttribute as CFString, &settable) == .success,
             settable.boolValue else {
-            return .held("Direct insertion is unsupported in this field")
+            return .unsupported("Direct insertion is unsupported in this field")
         }
         guard AXUIElementSetAttributeValue(
             currentElement, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
-            return .held("The destination rejected the insertion")
+            return .rejected("The destination rejected the insertion")
+        }
+        guard let value = Self.stringAttribute(kAXValueAttribute, from: currentElement) else {
+            return .uncertain("The write returned success, but this control does not expose a verifiable value; check the field before copying")
+        }
+        let valueString = value as NSString
+        let insertedLength = (text as NSString).length
+        guard originalRange.location >= 0,
+              originalRange.location + insertedLength <= valueString.length,
+              valueString.substring(with: NSRange(
+                location: originalRange.location, length: insertedLength)) == text else {
+            return .uncertain("The write returned success, but the destination value did not verify; check the field before copying")
         }
         return .inserted
     }

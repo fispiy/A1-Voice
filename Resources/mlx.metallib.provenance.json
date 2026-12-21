@@ -1,0 +1,7 @@
+{
+  "artifact_sha256": "167f55d314399ffbd430898889f89b9adb23c199b0c2bb3274308fa367e5f7d0",
+  "mlx_swift_revision": "dc43e62d7055353c7f99fa071a4e71d29dfddc44",
+  "target": "air64-apple-macos14.0",
+  "fast_math": false,
+  "compiler": "Apple metal version 32023.864 (metalfe-32023.864)"
+}

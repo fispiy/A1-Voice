@@ -8,14 +8,25 @@ private let SQLITE_TRANSIENT_A1 = unsafeBitCast(-1, to: sqlite3_destructor_type.
 final class LocalHistoryStore {
     private var database: OpaquePointer?
     private let key: SymmetricKey?
+    private let retentionLimit = 50
 
     init() {
-        key = Self.loadOrCreateKey()
+        self.key = Self.loadOrCreateKey()
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("A1Voice", isDirectory: true)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        sqlite3_open(root.appendingPathComponent("history.sqlite3").path, &database)
-        sqlite3_exec(database, "CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, created REAL NOT NULL, app TEXT NOT NULL, profile TEXT NOT NULL, words INTEGER NOT NULL, cipher TEXT NOT NULL)", nil, nil, nil)
+        open(root.appendingPathComponent("history.sqlite3"))
+    }
+
+    init(databaseURL: URL, key: SymmetricKey) {
+        self.key = key
+        open(databaseURL)
+    }
+
+    private func open(_ url: URL) {
+        guard sqlite3_open(url.path, &database) == SQLITE_OK,
+              sqlite3_exec(database, "CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, created REAL NOT NULL, app TEXT NOT NULL, profile TEXT NOT NULL, words INTEGER NOT NULL, cipher TEXT NOT NULL)", nil, nil, nil) == SQLITE_OK else { return }
+        _ = prune()
     }
 
     deinit { sqlite3_close(database) }
@@ -42,10 +53,15 @@ final class LocalHistoryStore {
         return result
     }
 
-    func save(_ record: TranscriptRecord) {
-        guard let cipher = encrypt(record.text) else { return }
+    @discardableResult
+    func save(_ record: TranscriptRecord) -> Bool {
+        guard let database, let cipher = encrypt(record.text),
+              sqlite3_exec(database, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
         var statement: OpaquePointer?
-        sqlite3_prepare_v2(database, "INSERT OR REPLACE INTO history VALUES (?, ?, ?, ?, ?, ?)", -1, &statement, nil)
+        guard sqlite3_prepare_v2(database, "INSERT OR REPLACE INTO history VALUES (?, ?, ?, ?, ?, ?)", -1, &statement, nil) == SQLITE_OK else {
+            sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
+            return false
+        }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, record.id.uuidString, -1, SQLITE_TRANSIENT_A1)
         sqlite3_bind_double(statement, 2, record.createdAt.timeIntervalSince1970)
@@ -53,10 +69,22 @@ final class LocalHistoryStore {
         sqlite3_bind_text(statement, 4, record.profile, -1, SQLITE_TRANSIENT_A1)
         sqlite3_bind_int(statement, 5, Int32(record.text.split(separator: " ").count))
         sqlite3_bind_text(statement, 6, cipher, -1, SQLITE_TRANSIENT_A1)
-        sqlite3_step(statement)
+        guard sqlite3_step(statement) == SQLITE_DONE, prune(),
+              sqlite3_exec(database, "COMMIT", nil, nil, nil) == SQLITE_OK else {
+            sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
+            return false
+        }
+        return true
     }
 
-    func clear() { sqlite3_exec(database, "DELETE FROM history", nil, nil, nil) }
+    @discardableResult
+    func clear() -> Bool { sqlite3_exec(database, "DELETE FROM history", nil, nil, nil) == SQLITE_OK }
+
+    private func prune() -> Bool {
+        guard let database else { return false }
+        let sql = "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY created DESC LIMIT \(retentionLimit))"
+        return sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK
+    }
 
     private func encrypt(_ text: String) -> String? {
         guard let key else { return nil }

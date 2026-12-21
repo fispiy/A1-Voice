@@ -5,6 +5,7 @@ import AppKit
 final class OverlayController: NSObject {
     private let window: NSPanel
     private let model: AppModel
+    private var hideWorkItem: DispatchWorkItem?
 
     init(model: AppModel) {
         self.model = model
@@ -26,15 +27,29 @@ final class OverlayController: NSObject {
     }
 
     func show() {
+        cancelScheduledHide()
         position()
         window.orderFrontRegardless()
     }
 
-    func hide() { window.orderOut(nil) }
+    func hide() {
+        cancelScheduledHide()
+        window.orderOut(nil)
+    }
 
     func showSuccessThenHide() {
         show()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in self?.hide() }
+        let work = DispatchWorkItem { [weak self] in
+            self?.window.orderOut(nil)
+            self?.hideWorkItem = nil
+        }
+        hideWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: work)
+    }
+
+    func cancelScheduledHide() {
+        hideWorkItem?.cancel()
+        hideWorkItem = nil
     }
 
     private func position() {
@@ -70,15 +85,39 @@ struct VoiceCapsule: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
 
-            if model.isListening {
-                Button(action: model.stopDictation) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .frame(width: 30, height: 30)
-                        .background(.white.opacity(0.13), in: Circle())
+            if model.state != .idle {
+                HStack(spacing: 8) {
+                    if model.isListening {
+                        Button(action: model.stopDictation) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .frame(width: 30, height: 30)
+                                .background(.white.opacity(0.13), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.white)
+                        .accessibilityLabel("Finish dictation")
+                    } else if model.state == .reviewingEdit {
+                        Button(action: model.approvePendingEdit) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .frame(width: 30, height: 30)
+                                .background(.white.opacity(0.13), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.white)
+                        .accessibilityLabel("Approve edit")
+                    }
+                    Button(action: model.state == .reviewingEdit ? model.cancelPendingEdit : model.cancelDictation) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .frame(width: 30, height: 30)
+                            .background(.white.opacity(0.13), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .accessibilityLabel("Cancel dictation")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.white)
             }
         }
         .padding(.vertical, 14)

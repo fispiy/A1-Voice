@@ -14,9 +14,9 @@ def main() -> int:
     metrics = json.loads(pathlib.Path(sys.argv[1]).read_text())
     baselines = json.loads((root / "benchmarks" / "competitor-baselines.json").read_text())
     public = next(item for item in baselines["benchmarks"] if item["clips"] == 151)
-    score = metrics["zeroEditRate"]
+    score = metrics["exactMatchRate"]
     report = {
-        "a1_zero_edit_rate": score,
+        "a1_exact_match_rate": score,
         "comparisons": [
             {
                 "system": row["system"],
@@ -26,7 +26,7 @@ def main() -> int:
             }
             for row in public["results"]
         ],
-        "warning": "A point estimate is not a parity claim. Use the same clips and speaker-bootstrap confidence intervals.",
+        "warning": "Literal exact match is a diagnostic, not judged Zero Edit Rate or a parity claim. Use paired clips and speaker-clustered intervals.",
     }
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

@@ -5,6 +5,7 @@ ROOT_DIR="${0:A:h:h}"
 OUTPUT_DIR="$ROOT_DIR/outputs"
 APP_DIR="$OUTPUT_DIR/A1 Voice.app"
 DMG_PATH="$OUTPUT_DIR/A1-Voice.dmg"
+DIST_DIR="$OUTPUT_DIR/A1 Voice Distribution"
 
 cd "$ROOT_DIR"
 CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.build/clang-cache" \
@@ -27,14 +28,21 @@ cp "LICENSE" "$OUTPUT_DIR/LICENSE"
 cp "PRIVACY.md" "$OUTPUT_DIR/PRIVACY.md"
 cp "THIRD_PARTY_NOTICES.md" "$OUTPUT_DIR/THIRD_PARTY_NOTICES.md"
 cp "Resources/A1-logo.svg" "$OUTPUT_DIR/A1-logo.svg"
+cp "Resources/mlx.metallib.provenance.json" "$OUTPUT_DIR/mlx.metallib.provenance.json"
+cp "SOURCE.md" "$OUTPUT_DIR/SOURCE.md"
 
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
-if [[ -e "$DMG_PATH" ]]; then
-  rm "$DMG_PATH"
-fi
-hdiutil create -volname "A1 Voice" -srcfolder "$APP_DIR" -ov -format UDZO "$DMG_PATH"
+mkdir -p "$DIST_DIR"
+ditto "$APP_DIR" "$DIST_DIR/A1 Voice.app"
+cp "README.md" "$DIST_DIR/README.md"
+cp "SOURCE.md" "$DIST_DIR/SOURCE.md"
+cp "LICENSE" "$DIST_DIR/LICENSE"
+cp "PRIVACY.md" "$DIST_DIR/PRIVACY.md"
+cp "THIRD_PARTY_NOTICES.md" "$DIST_DIR/THIRD_PARTY_NOTICES.md"
+cp "Resources/mlx.metallib.provenance.json" "$DIST_DIR/mlx.metallib.provenance.json"
+hdiutil create -volname "A1 Voice" -srcfolder "$DIST_DIR" -ov -format UDZO "$DMG_PATH"
 
 echo "$APP_DIR"
 echo "$DMG_PATH"

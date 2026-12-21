@@ -35,10 +35,10 @@ A1 uses downloadable open model weights and native local runtimes. No cloud infe
 
 - macOS 15+ and Apple silicon
 - English is the quality-gated language for the first release
-- Hotkeys are fixed during the alpha; customization and hold-to-talk remain beta gates
+- Hotkeys are fixed during the alpha; toggle and hold-to-talk behaviors are available, and registration failures are surfaced in the app
 - Clipboard-only fields, terminals, and destinations that change while processing hold a local draft instead of writing automatically
-- Model installation requires approximately 1.1 GB of disk space
+- Basic dictation plus cleanup requires approximately 1.1 GB; the optional Creator Pack adds approximately 1.4 GB
 
 ## Benchmark
 
-`swift run a1-bench references.txt predictions.txt` emits exact-match/Zero Edit Rate and character error rate. See [BENCHMARKS.md](BENCHMARKS.md).
+`swift run a1-bench predictions.jsonl` emits literal exact-match rate, character error rate, word error rate, and failures from keyed evaluator output. It does not label literal equality as judged Zero Edit Rate. See [BENCHMARKS.md](BENCHMARKS.md).

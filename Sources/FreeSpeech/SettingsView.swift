@@ -23,6 +23,7 @@ struct SettingsView: View {
 
 private struct HomeView: View {
     @ObservedObject var model: AppModel
+    @State private var practiceText = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack { VStack(alignment: .leading, spacing: 6) { Text("Say it. A1 writes it.").font(.system(size: 29, weight: .bold, design: .rounded)); Text("Private dictation and voice editing in every Mac app.").foregroundStyle(.secondary) }; Spacer(); A1Logo(size: 72) }
@@ -33,20 +34,57 @@ private struct HomeView: View {
                 }
             }
             .pickerStyle(.segmented)
+            if let hotKeyError = model.hotKeyRegistrationError {
+                Label(hotKeyError, systemImage: "keyboard.badge.exclamationmark")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Practice safely in A1").font(.headline)
+                TextEditor(text: $practiceText)
+                    .frame(minHeight: 72, maxHeight: 110)
+                    .padding(8)
+                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                Text("Click in this field, then use the dictation shortcut. A1 still requires macOS Microphone and Accessibility permission to capture and insert safely.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             HStack { VStack(alignment: .leading) { Text("Current destination").font(.caption).foregroundStyle(.secondary); Text(model.activeApplication).font(.headline) }; Spacer(); Picker("Writing style", selection: $model.selectedProfile) { ForEach(WritingProfile.allCases) { Text($0.title).tag($0) } }.frame(width: 170) }.padding(14).background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
-            if model.corePack != .ready { ModelCallout(title: "Install the Core Voice Pack", detail: "Parakeet v3 + Vedu Scribe • about 1.1 GB", state: model.corePack, action: model.installCorePack) }
-            else { HStack { Label("Core Voice Pack ready offline", systemImage: "checkmark.seal.fill").foregroundStyle(.green); Spacer(); Button(model.isListening ? "Stop & insert" : "Try dictation", action: model.toggleDictation).buttonStyle(.borderedProminent).tint(A1Brand.cobalt) } }
+            if model.corePack != .ready { ModelCallout(title: "Install Basic Dictation", detail: "Parakeet v3 speech recognition", state: model.corePack, action: model.installCorePack) }
+            else {
+                HStack { Label("Basic dictation ready offline", systemImage: "checkmark.seal.fill").foregroundStyle(.green); Spacer(); Button(model.isListening ? "Stop & insert" : "Try dictation", action: model.toggleDictation).buttonStyle(.borderedProminent).tint(A1Brand.cobalt) }
+                if model.cleanupPack != .ready {
+                    ModelCallout(title: "Install Local Cleanup", detail: "Vedu Scribe punctuation and disfluency cleanup", state: model.cleanupPack, action: model.installCleanupPack)
+                }
+            }
             if let draft = model.pendingDraft {
                 VStack(alignment: .leading, spacing: 9) {
                     Label("Draft held for review", systemImage: "exclamationmark.shield.fill").font(.headline)
                     Text(draft).lineLimit(4).textSelection(.enabled)
                     HStack {
-                        Button("Copy draft", action: model.copyPendingDraft)
+                        Button("Copy and dismiss", action: model.copyPendingDraft)
                         Button("Discard", role: .destructive, action: model.discardPendingDraft)
                     }
                 }
                 .padding(14)
                 .background(A1Brand.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+            }
+            if let original = model.pendingEditOriginal, let replacement = model.pendingEditReplacement {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Review selected edit", systemImage: "text.badge.checkmark").font(.headline)
+                    Text("Original").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ScrollView { Text(original).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(maxHeight: 90)
+                    Text("Replacement").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ScrollView { Text(replacement).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(maxHeight: 90)
+                    HStack {
+                        Button("Approve replacement", action: model.approvePendingEdit)
+                            .buttonStyle(.borderedProminent)
+                        Button("Cancel", role: .cancel, action: model.cancelPendingEdit)
+                    }
+                }
+                .padding(14)
+                .background(A1Brand.cobalt.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
             }
             Text("A1 never sends your microphone audio, transcript, selected text, or app context to a server.").font(.caption).foregroundStyle(.secondary)
         }
@@ -65,7 +103,7 @@ private struct ModelCallout: View {
 
 private struct ModelsView: View {
     @ObservedObject var model: AppModel
-    var body: some View { VStack(alignment: .leading, spacing: 18) { Text("Local Models").font(.largeTitle.bold()); Text("Download once, then disconnect. Models live in your user Application Support folder.").foregroundStyle(.secondary); PackRow(title: "Core Voice Pack", subtitle: "Parakeet v3 transcription + Vedu Scribe cleanup", size: "≈ 1.1 GB", state: model.corePack, action: model.installCorePack); PackRow(title: "Creator Pack", subtitle: "Qwen 2B for selected-text, email, and code editing", size: "≈ 1.4 GB", state: model.creatorPack, action: model.installCreatorPack); Divider(); Text("No API keys. No metered calls. No subscription.").font(.headline).foregroundStyle(A1Brand.cobalt) } }
+    var body: some View { VStack(alignment: .leading, spacing: 18) { Text("Local Models").font(.largeTitle.bold()); Text("Download once, then disconnect. Models live in your user Application Support folder.").foregroundStyle(.secondary); PackRow(title: "Basic Dictation", subtitle: "Parakeet v3 transcription; works without an editing model", size: "≈ 600 MB", state: model.corePack, action: model.installCorePack); PackRow(title: "Cleanup Pack", subtitle: "Vedu Scribe punctuation and disfluency cleanup", size: "≈ 535 MB", state: model.cleanupPack, action: model.installCleanupPack); PackRow(title: "Creator Pack", subtitle: "Qwen 2B for selected-text, email, and code editing", size: "≈ 1.4 GB", state: model.creatorPack, action: model.installCreatorPack); Divider(); Text("No API keys. No metered calls. No subscription.").font(.headline).foregroundStyle(A1Brand.cobalt) } }
 }
 
 private struct PackRow: View {
@@ -93,6 +131,11 @@ private struct HistoryView: View {
             Text("Transcript text is encrypted with a key stored in your Mac Keychain.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let historyError = model.historyError {
+                Label(historyError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             if model.history.isEmpty {
                 ContentUnavailableView(
                     "No dictations yet",

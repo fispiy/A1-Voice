@@ -23,6 +23,10 @@ final class LiveModelTests: XCTestCase {
         XCTAssertFalse(generated.isEmpty)
         XCTAssertFalse(generated.contains("<think>"))
         XCTAssertFalse(generated.contains("<|"))
+        XCTAssertNotEqual(generated, TranscriptCleaner.clean("um hello comma world period"),
+                          "Expected an actual model generation, not deterministic fallback")
+        XCTAssertTrue(generated.lowercased().contains("hello"))
+        XCTAssertTrue(generated.lowercased().contains("world"))
     }
 
     func testCreatorModelLoads() async throws {
@@ -40,6 +44,10 @@ final class LiveModelTests: XCTestCase {
             profile: .general)
         print("A1_LIVE_QWEN output=\(generated.debugDescription) elapsed_ms=\(milliseconds(since: editStart))")
         XCTAssertFalse(generated.isEmpty)
+        let normalized = generated.lowercased()
+        XCTAssertTrue(normalized.contains("twenty"), "The requested edit was not applied")
+        XCTAssertTrue(normalized.contains("send") && normalized.contains("copies"),
+                      "Unedited selection context was not preserved")
     }
 
     func testVeduTokenizerMatchesReferencePython() async throws {
@@ -51,6 +59,7 @@ final class LiveModelTests: XCTestCase {
         let revision = try String(
             contentsOf: root.appendingPathComponent("refs/main"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertEqual(revision, LocalCleanupEngine.revision)
         let folder = root.appendingPathComponent("snapshots/\(revision)")
         let tokenizer = try await AutoTokenizer.from(modelFolder: folder, strict: false)
 

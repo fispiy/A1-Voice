@@ -7,6 +7,11 @@ cd "$ROOT_DIR"
 export CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.build/clang-cache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.build/swiftpm-cache"
 
+if ! command -v rg >/dev/null 2>&1; then
+  echo "Verification requires ripgrep (rg); refusing to skip the privacy scan." >&2
+  exit 1
+fi
+
 if [[ ! -f "$ROOT_DIR/Resources/mlx.metallib" ]]; then
   "$ROOT_DIR/scripts/build-metal.sh"
 fi

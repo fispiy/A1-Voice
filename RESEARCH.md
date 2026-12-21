@@ -28,11 +28,11 @@ The 1.0 gate is documented in `BENCHMARKS.md`. Before results meet that gate, bu
 
 ## Privacy and security boundary
 
-- Temporary audio is written only to the system temporary directory and removed after transcription.
+- Temporary audio is written to an app-owned, user-only Application Support scratch directory and removed immediately after transcription or cancellation; abandoned files older than one hour are purged on launch.
 - Transcript history is optional. When enabled, its text is AES-GCM encrypted in SQLite with a random key held in the user's Keychain.
 - Accessibility context is read only when dictation/editing is invoked. Password and secure text fields are refused.
 - A1 inserts only through a revalidated Accessibility text field. Clipboard fallback is disabled until app-specific tests can establish its outcome; unsupported destinations retain a recoverable in-memory draft.
-- Selected-text editing is bounded: the user selects text and speaks an instruction. The original application, window, focused element, range, and selection are checked again before replacement. A diff-preview approval step is still required before public beta.
+- Selected-text editing is bounded: the user selects text and speaks an instruction, then must approve an original/replacement preview. The original application, window, focused element, control role, range, and selection are checked again only at approval before replacement.
 
 The privacy promise should be checked in release CI with a dependency review, binary network-entitlement inspection, and an offline end-to-end test. Open source makes the boundary auditable; it does not replace those checks.
 

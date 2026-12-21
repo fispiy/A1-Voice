@@ -6,6 +6,7 @@ let package = Package(
     name: "A1Voice",
     platforms: [.macOS(.v15)],
     products: [
+        .library(name: "A1Core", targets: ["A1Core"]),
         .executable(name: "A1Voice", targets: ["A1Voice"]),
         .executable(name: "a1-bench", targets: ["A1Bench"]),
         .executable(name: "a1-eval", targets: ["A1Eval"])
@@ -17,8 +18,8 @@ let package = Package(
         .package(url: "https://github.com/huggingface/swift-transformers.git", exact: "1.3.0")
     ],
     targets: [
-        .executableTarget(
-            name: "A1Voice",
+        .target(
+            name: "A1Core",
             dependencies: [
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "MLXLLM", package: "mlx-swift-lm"),
@@ -26,6 +27,14 @@ let package = Package(
                 .product(name: "MLXHuggingFace", package: "mlx-swift-lm"),
                 .product(name: "HuggingFace", package: "swift-huggingface"),
                 .product(name: "Tokenizers", package: "swift-transformers")
+            ],
+            path: "Sources/A1Core",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
+            name: "A1Voice",
+            dependencies: [
+                "A1Core"
             ],
             path: "Sources/FreeSpeech",
             swiftSettings: [
@@ -40,12 +49,8 @@ let package = Package(
         .executableTarget(
             name: "A1Eval",
             dependencies: [
+                "A1Core",
                 .product(name: "FluidAudio", package: "FluidAudio"),
-                .product(name: "MLXLLM", package: "mlx-swift-lm"),
-                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
-                .product(name: "MLXHuggingFace", package: "mlx-swift-lm"),
-                .product(name: "HuggingFace", package: "swift-huggingface"),
-                .product(name: "Tokenizers", package: "swift-transformers")
             ],
             path: "Sources/A1Eval",
             swiftSettings: [.swiftLanguageMode(.v5)]

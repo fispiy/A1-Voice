@@ -34,4 +34,9 @@ for source in "${metal_files[@]}"; do
 done
 
 xcrun -sdk macosx metallib "$AIR_DIR"/*.air -o "$OUTPUT_PATH"
+artifact_hash="$(shasum -a 256 "$OUTPUT_PATH" | awk '{print $1}')"
+mlx_revision="$(git -C "$MLX_ROOT" rev-parse HEAD)"
+metal_version="$(xcrun metal --version 2>&1 | head -1)"
+printf '{\n  "artifact_sha256": "%s",\n  "mlx_swift_revision": "%s",\n  "target": "air64-apple-macos14.0",\n  "fast_math": false,\n  "compiler": "%s"\n}\n' \
+  "$artifact_hash" "$mlx_revision" "$metal_version" > "$ROOT_DIR/Resources/mlx.metallib.provenance.json"
 shasum -a 256 "$OUTPUT_PATH"

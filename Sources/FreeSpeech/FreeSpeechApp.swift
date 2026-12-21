@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Toggle Dictation  ⌥Space", action: #selector(toggleDictation), keyEquivalent: "")
         menu.addItem(withTitle: "Edit Selection  ⌘⌥Space", action: #selector(toggleEditing), keyEquivalent: "")
+        menu.addItem(withTitle: "Cancel Current Dictation", action: #selector(cancelDictation), keyEquivalent: "\u{1b}")
+        menu.addItem(withTitle: "Copy Held Draft and Dismiss", action: #selector(copyHeldDraft), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open A1 Voice", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(withTitle: "Quit A1 Voice", action: #selector(quit), keyEquivalent: "q")
@@ -51,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editHotKey = GlobalHotKey(id: 2, keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | cmdKey)) { [weak self] in
             Task { @MainActor in self?.model.toggleEditing() }
         }
+        model.reportHotKeyRegistration(
+            dictationReady: hotKey != nil, editingReady: editHotKey != nil)
 
         if !UserDefaults.standard.bool(forKey: "hasShownWelcome") {
             UserDefaults.standard.set(true, forKey: "hasShownWelcome")
@@ -60,11 +64,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleDictation() { model.toggleDictation() }
     @objc private func toggleEditing() { model.toggleEditing() }
+    @objc private func cancelDictation() { model.cancelDictation() }
+    @objc private func copyHeldDraft() { model.copyPendingDraft() }
 
     @objc private func openSettings() {
         NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() { model.shutdown(); NSApp.terminate(nil) }
+
+    func applicationWillTerminate(_ notification: Notification) { model.shutdown() }
 }
