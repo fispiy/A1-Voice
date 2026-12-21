@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editHotKey = nil
         let dictation = model.dictationShortcut
         let editing = model.editingShortcut
-        dictationMenuItem?.title = "Toggle Dictation  \(dictation.label)"
+        dictationMenuItem?.title = "\(model.hotKeyBehavior == .hold ? "Hold to Dictate" : "Toggle Dictation")  \(dictation.label)"
         editingMenuItem?.title = "Edit Selection  \(editing.label)"
         hotKey = GlobalHotKey(
             id: 1, keyCode: dictation.keyCode, modifiers: dictation.modifiers,

@@ -194,8 +194,8 @@ private struct ShortcutPage: View {
     var body: some View {
         Form {
             SwiftUI.Section("Dictation") {
-                Picker("Shortcut", selection: $model.dictationShortcut) {
-                    ForEach(HotKeyChoice.allCases) { Text($0.label).tag($0) }
+                LabeledContent("Shortcut") {
+                    ShortcutRecorder(shortcut: $model.dictationShortcut).frame(width: 170)
                 }
                 Picker("Behavior", selection: $model.hotKeyBehavior) {
                     ForEach(AppModel.HotKeyBehavior.allCases) { Text($0.title).tag($0) }
@@ -206,8 +206,8 @@ private struct ShortcutPage: View {
                 }
             }
             SwiftUI.Section("Edit selection") {
-                Picker("Shortcut", selection: $model.editingShortcut) {
-                    ForEach(HotKeyChoice.allCases) { Text($0.label).tag($0) }
+                LabeledContent("Shortcut") {
+                    ShortcutRecorder(shortcut: $model.editingShortcut).frame(width: 170)
                 }
                 Text("Requires the optional Creator Pack.").foregroundStyle(.secondary)
                 if let issue = model.editingHotKeyError {
@@ -215,6 +215,8 @@ private struct ShortcutPage: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            Text("Click a shortcut, then press any modifier-and-key combination or an F-key. macOS-reserved shortcuts are rejected without replacing your working shortcut.")
+                .font(.caption).foregroundStyle(.secondary)
             SwiftUI.Section("Floating control") {
                 Picker("Position", selection: $model.overlayPlacement) {
                     ForEach(AppModel.OverlayPlacement.allCases) { placement in
@@ -223,6 +225,9 @@ private struct ShortcutPage: View {
                 }
                 Text("Choose a side if the bottom control covers the field you are using.")
                     .foregroundStyle(.secondary)
+                Toggle("Confirm before inserting in browsers", isOn: $model.confirmBrowserInsertions)
+                Text("Off by default. A1 still revalidates the focused app and control immediately before inserting.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }.formStyle(.grouped)
     }

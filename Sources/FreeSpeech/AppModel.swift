@@ -4,7 +4,7 @@ import ApplicationServices
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum State: Equatable { case idle, preparingEditor, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, error(String) }
+    enum State: Equatable { case idle, starting, preparingEditor, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, error(String) }
     enum Mode { case dictation, edit }
     enum PackState: Equatable { case notInstalled, installed, installing, ready, failed(String) }
     struct PendingDraft: Identifiable {
@@ -61,8 +61,11 @@ final class AppModel: ObservableObject {
             didSet { UserDefaults.standard.set(speechLanguage.rawValue, forKey: "speechLanguage") }
         }
     @Published var hotKeyBehavior: HotKeyBehavior = HotKeyBehavior(
-        rawValue: UserDefaults.standard.string(forKey: "hotKeyBehavior") ?? "") ?? .toggle {
-            didSet { UserDefaults.standard.set(hotKeyBehavior.rawValue, forKey: "hotKeyBehavior") }
+        rawValue: UserDefaults.standard.string(forKey: "hotKeyBehavior") ?? "") ?? .hold {
+            didSet {
+                UserDefaults.standard.set(hotKeyBehavior.rawValue, forKey: "hotKeyBehavior")
+                onShortcutChange?()
+            }
         }
     @Published var dictationShortcut: HotKeyChoice = HotKeyChoice(
         rawValue: UserDefaults.standard.string(forKey: "dictationShortcut") ?? "") ?? .optionSpace {
@@ -91,6 +94,9 @@ final class AppModel: ObservableObject {
                 overlay?.reposition()
             }
         }
+    @Published var confirmBrowserInsertions: Bool = UserDefaults.standard.bool(forKey: "confirmBrowserInsertions") {
+        didSet { UserDefaults.standard.set(confirmBrowserInsertions, forKey: "confirmBrowserInsertions") }
+    }
 
     weak var overlay: OverlayController?
     var onShortcutChange: (() -> Void)?
@@ -116,6 +122,10 @@ final class AppModel: ObservableObject {
     private var performanceTrace: PipelineTrace?
 
     init() {
+        if !UserDefaults.standard.bool(forKey: "adoptedHoldToTalkDefaultV2") {
+            hotKeyBehavior = .hold
+            UserDefaults.standard.set(true, forKey: "adoptedHoldToTalkDefaultV2")
+        }
         let audioMeter = meter
         capture.onLevel = { [weak audioMeter] level in audioMeter?.ingest(level) }
         if historyEnabled { loadHistoryIfNeeded() }
@@ -125,6 +135,7 @@ final class AppModel: ObservableObject {
     var stateLabel: String {
         switch state {
         case .idle: return "Ready"
+        case .starting: return "Starting"
         case .preparingEditor: return "Preparing editor"
         case .listening: return mode == .edit ? "Say the edit" : "Listening"
         case .transcribing: return "Transcribing"
@@ -483,6 +494,9 @@ final class AppModel: ObservableObject {
         guard corePack == .ready else { fail("Install the Core Voice Pack"); return }
         guard requestedMode != .edit || creatorPack == .ready else { fail("Install the Creator Pack"); return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { fail("Allow Microphone access"); return }
+        mode = requestedMode
+        state = .starting
+        overlay?.show()
         snapshot = contextService.capture()
         guard snapshot?.isSecure != true else { fail("A1 is disabled in secure fields"); return }
         guard snapshot?.isTerminal != true else { fail("A1 does not insert into terminal surfaces"); return }
@@ -503,7 +517,6 @@ final class AppModel: ObservableObject {
             fail("This app does not expose a verifiable text selection"); return
         }
         if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { fail("Select text to edit first"); return }
-        mode = requestedMode
         activeSessionID = UUID()
         activeApplication = snapshot?.applicationName ?? "Unknown app"
         liveTranscript = ""; meter.stop()
@@ -597,7 +610,7 @@ final class AppModel: ObservableObject {
             overlay?.show()
             return
         }
-        if snapshot.requiresExplicitInsertionReview {
+        if snapshot.requiresExplicitInsertionReview && confirmBrowserInsertions {
             pendingInsertionText = final
             pendingInsertionSnapshot = snapshot
             state = .reviewingInsertion

@@ -166,6 +166,9 @@ final class AppContextService {
         guard AXUIElementIsAttributeSettable(
             currentElement, kAXSelectedTextAttribute as CFString, &settable) == .success,
             settable.boolValue else {
+            if !editing, original.allowsGuardedPaste {
+                return Self.guardedPaste(text, into: original, focusedElement: currentElement)
+            }
             return .unsupported("Direct insertion is unsupported in this field")
         }
         let writeError = AXUIElementSetAttributeValue(
@@ -362,13 +365,11 @@ enum DestinationCapabilityClassifier {
     static func allowsGuardedPaste(
         appName: String, bundleIdentifier: String, role: String, subrole: String
     ) -> Bool {
-        let identity = "\(appName) \(bundleIdentifier)".lowercased()
-        guard identity.contains("com.openai.codex") || identity.contains("codex") else {
+        let accessibilityRole = "\(role) \(subrole)".lowercased()
+        guard !accessibilityRole.contains("secure"), !accessibilityRole.contains("password") else {
             return false
         }
-        let accessibilityRole = "\(role) \(subrole)".lowercased()
-        return !accessibilityRole.isEmpty
-            && !accessibilityRole.contains("secure")
-            && !accessibilityRole.contains("password")
+        let editableRoles = ["textfield", "textarea", "searchfield", "combobox", "webarea", "group", "statictext"]
+        return editableRoles.contains(where: accessibilityRole.contains)
     }
 }

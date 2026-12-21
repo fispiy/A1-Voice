@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import QuartzCore
 
 @MainActor
 final class OverlayController: NSObject {
@@ -28,6 +29,7 @@ final class OverlayController: NSObject {
 
     func show() {
         cancelScheduledHide()
+        let wasVisible = window.isVisible
         let size: NSSize
         switch model.state {
         case .reviewingEdit, .reviewingInsertion: size = NSSize(width: 520, height: 460)
@@ -36,7 +38,22 @@ final class OverlayController: NSObject {
         }
         window.setContentSize(size)
         position()
+        let finalOrigin = window.frame.origin
+        if !wasVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            window.alphaValue = 0
+            window.setFrameOrigin(NSPoint(x: finalOrigin.x, y: finalOrigin.y - 6))
+        }
         window.orderFrontRegardless()
+        if !wasVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.14
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                window.animator().alphaValue = 1
+                window.animator().setFrameOrigin(finalOrigin)
+            }
+        } else {
+            window.alphaValue = 1
+        }
     }
 
     func hide() {
@@ -229,7 +246,7 @@ struct VoiceCapsule: View {
 
     private var statusIcon: String {
         if case .error = model.state { return "exclamationmark" }
-        if model.state == .preparingEditor || model.state == .transcribing
+        if model.state == .starting || model.state == .preparingEditor || model.state == .transcribing
             || model.state == .cleaning || model.state == .editing { return "ellipsis" }
         return "checkmark"
     }

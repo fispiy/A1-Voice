@@ -17,15 +17,25 @@ final class AppContextSafetyTests: XCTestCase {
             role: "AXTextArea", subrole: "", hasElectronFramework: false))
     }
 
-    func testGuardedPasteIsLimitedToNonSecureCodexControls() {
+    func testGuardedPasteAllowsEditableControlsButNotSecureOrNonEditableControls() {
         XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "ChatGPT", bundleIdentifier: "com.openai.codex",
             role: "AXGroup", subrole: ""))
         XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "ChatGPT", bundleIdentifier: "com.openai.codex",
             role: "AXSecureTextField", subrole: "AXSecureTextField"))
-        XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Notes", bundleIdentifier: "com.apple.Notes",
             role: "AXTextArea", subrole: ""))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
+            appName: "Preview", bundleIdentifier: "com.apple.Preview",
+            role: "AXButton", subrole: ""))
+    }
+
+    func testCustomShortcutPersistsAndLegacyDefaultMigrates() {
+        XCTAssertEqual(HotKeyChoice(rawValue: "optionSpace"), .optionSpace)
+        let custom = HotKeyChoice(keyCode: 0, modifiers: 2304, keyName: "A")
+        XCTAssertEqual(HotKeyChoice(rawValue: custom.rawValue), custom)
+        XCTAssertEqual(custom.label, "⌥⌘ A")
     }
 }
