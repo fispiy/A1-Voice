@@ -62,7 +62,6 @@ private struct DictationPage: View {
     let showShortcuts: () -> Void
     @State private var mic = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var trusted = AXIsProcessTrusted()
-    @State private var inputName = AudioCapture.defaultInputDeviceName()
     private let permissionTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var sample = ""
     @FocusState private var practicing: Bool
@@ -74,7 +73,6 @@ private struct DictationPage: View {
     private func refresh() {
         mic = AVCaptureDevice.authorizationStatus(for: .audio)
         trusted = AXIsProcessTrusted()
-        inputName = AudioCapture.defaultInputDeviceName()
     }
 
     var body: some View {
@@ -119,8 +117,7 @@ private struct DictationPage: View {
             .foregroundStyle(.secondary)
         PackRow(title: "Basic Dictation", subtitle: "Download once to dictate offline.",
                 size: "About 600 MB", state: model.corePack, action: model.installCorePack)
-        Label("Microphone · \(inputName)", systemImage: "mic")
-            .font(.caption).foregroundStyle(.secondary)
+        microphonePicker
         if model.corePack == .ready {
             if mic != .authorized {
                 Label("Microphone", systemImage: "mic").font(.headline)
@@ -177,6 +174,7 @@ private struct DictationPage: View {
         Picker("Spoken language", selection: $model.speechLanguage) {
             ForEach(SpeechLanguagePreference.allCases) { lang in Text(lang.title).tag(lang) }
         }
+        microphonePicker
         Picker("Writing style", selection: $model.selectedProfile) {
             ForEach(WritingProfile.allCases) { profile in Text(profile.title).tag(profile) }
         }
@@ -190,6 +188,26 @@ private struct DictationPage: View {
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).stroke(practicing ? Color.accentColor : Color.secondary.opacity(0.4)))
             .accessibilityLabel("Practice dictation")
+    }
+
+    @ViewBuilder private var microphonePicker: some View {
+        Picker("Microphone", selection: $model.microphonePreference) {
+            Text("Automatic · \(AudioCapture.resolvedInputDeviceName(preferredUID: nil))")
+                .tag("automatic")
+            ForEach(model.inputDevices) { device in
+                Text(device.name + (device.isBluetooth ? " · Bluetooth" : "")).tag(device.id)
+            }
+        }
+        if model.microphonePreference == "automatic",
+           AudioCapture.inputDevices().contains(where: { $0.isBluetooth }),
+           model.resolvedInputDevice?.isBuiltIn == true {
+            Text("AirPods stay available for music; A1 uses the Mac microphone to avoid Bluetooth clipping and call-quality audio.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else if model.resolvedInputDevice?.isBluetooth == true {
+            Label("Bluetooth microphones may clip the first word and reduce accuracy. Automatic is recommended.",
+                  systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

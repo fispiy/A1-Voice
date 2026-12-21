@@ -56,6 +56,18 @@ final class ProductReliabilityTests: XCTestCase {
             name: "a1-999999-dead.caf", modified: Date(), now: Date()))
     }
 
+    func testAutomaticMicrophoneAvoidsBluetoothWhenBuiltInIsAvailable() throws {
+        let devices = AudioCapture.inputDevices()
+        guard devices.contains(where: \.isBluetooth),
+              devices.contains(where: \.isBuiltIn) else { throw XCTSkip("No Bluetooth/built-in pair") }
+        XCTAssertTrue(AudioCapture.resolvedInputDevice(preferredUID: nil)?.isBuiltIn == true)
+    }
+
+    func testExplicitMicrophonePreferenceIsPreserved() throws {
+        guard let device = AudioCapture.inputDevices().first else { throw XCTSkip("No input device") }
+        XCTAssertEqual(AudioCapture.resolvedInputDevice(preferredUID: device.id)?.id, device.id)
+    }
+
     func testDecoderControlTokensNeverReachInsertion() {
         XCTAssertTrue(LocalASREngine.containsDecoderControlToken("Παρακαλώ<unk> στείλτε"))
         XCTAssertTrue(LocalASREngine.containsDecoderControlToken("hello <PAD> world"))

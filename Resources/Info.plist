@@ -7,9 +7,11 @@
     <key>CFBundleIdentifier</key><string>org.fispiy.a1voice</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>A1 Voice</string>
+    <key>CFBundleDisplayName</key><string>A1 Voice</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.2.5</string>
+    <key>CFBundleShortVersionString</key><string>0.2.6</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>A1SourceRevision</key><string>development</string>
     <key>A1ReleaseChannel</key><string>Developer Alpha</string>

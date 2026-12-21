@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 import CoreAudio
 import Darwin
 import FluidAudio
@@ -475,6 +476,14 @@ private func completeResponse(_ session: ChatSession, input: String) async throw
     }
 }
 
+public struct AudioInputDevice: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let isBluetooth: Bool
+    public let isBuiltIn: Bool
+    fileprivate let deviceID: AudioDeviceID
+}
+
 public final class AudioCapture: @unchecked Sendable {
     public var onLevel: (@Sendable (Float) -> Void)?
     private let engine = AVAudioEngine()
@@ -484,32 +493,107 @@ public final class AudioCapture: @unchecked Sendable {
     private var writeFailed = false
     private var tapInstalled = false
     private var capturedFrames: AVAudioFramePosition = 0
+    private var preferredInputUID: String?
 
     public init() { Self.removeAbandonedAudio() }
 
     public static func defaultInputDeviceName() -> String {
+        resolvedInputDeviceName(preferredUID: nil)
+    }
+
+    public static func inputDevices() -> [AudioInputDevice] {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
-        var device = AudioDeviceID(0)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioDeviceID](
+            repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
-              device != 0 else { return "No input device" }
-        address.mSelector = kAudioObjectPropertyName
-        var name: Unmanaged<CFString>?
-        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr else {
-            return "Unknown microphone"
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return [] }
+
+        let defaultID = defaultInputDeviceID()
+        return ids.compactMap { deviceID in
+            var streams = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreams,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: kAudioObjectPropertyElementMain)
+            var streamSize: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(deviceID, &streams, 0, nil, &streamSize) == noErr,
+                  streamSize > 0,
+                  let uid = stringProperty(kAudioDevicePropertyDeviceUID, deviceID: deviceID),
+                  let name = stringProperty(kAudioObjectPropertyName, deviceID: deviceID) else { return nil }
+            var transport = UInt32(0)
+            var transportSize = UInt32(MemoryLayout<UInt32>.size)
+            var transportAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyTransportType,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain)
+            _ = AudioObjectGetPropertyData(
+                deviceID, &transportAddress, 0, nil, &transportSize, &transport)
+            return AudioInputDevice(
+                id: uid, name: name,
+                isBluetooth: transport == kAudioDeviceTransportTypeBluetooth
+                    || transport == kAudioDeviceTransportTypeBluetoothLE,
+                isBuiltIn: transport == kAudioDeviceTransportTypeBuiltIn,
+                deviceID: deviceID)
+        }.sorted { left, right in
+            if (left.deviceID == defaultID) != (right.deviceID == defaultID) {
+                return left.deviceID == defaultID
+            }
+            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
         }
-        return (name?.takeUnretainedValue() as String?) ?? "Unknown microphone"
+    }
+
+    /// Automatic deliberately keeps Bluetooth headphones as output while choosing the
+    /// Mac's built-in microphone. This avoids the AirPods call-profile transition that
+    /// clips first words and lowers recognition quality in other dictation products too.
+    public static func resolvedInputDevice(preferredUID: String?) -> AudioInputDevice? {
+        let devices = inputDevices()
+        if let preferredUID, let preferred = devices.first(where: { $0.id == preferredUID }) {
+            return preferred
+        }
+        let defaultID = defaultInputDeviceID()
+        let systemDefault = devices.first(where: { $0.deviceID == defaultID })
+        if systemDefault?.isBluetooth == true,
+           let builtIn = devices.first(where: \.isBuiltIn) {
+            return builtIn
+        }
+        return systemDefault ?? devices.first
+    }
+
+    public static func resolvedInputDeviceName(preferredUID: String?) -> String {
+        resolvedInputDevice(preferredUID: preferredUID)?.name ?? "No input device"
+    }
+
+    public func setPreferredInputDevice(uid: String?) {
+        lock.lock()
+        preferredInputUID = uid
+        lock.unlock()
     }
 
     public func start() throws {
         cancel()
         engine.reset()
         let input = engine.inputNode
+        lock.lock()
+        let preferredUID = preferredInputUID
+        lock.unlock()
+        if let device = Self.resolvedInputDevice(preferredUID: preferredUID),
+           let audioUnit = input.audioUnit {
+            var deviceID = device.deviceID
+            let status = AudioUnitSetProperty(
+                audioUnit, kAudioOutputUnitProperty_CurrentDevice,
+                kAudioUnitScope_Global, 0, &deviceID,
+                UInt32(MemoryLayout<AudioDeviceID>.size))
+            guard status == noErr else {
+                throw NSError(
+                    domain: NSOSStatusErrorDomain, code: Int(status),
+                    userInfo: [NSLocalizedDescriptionKey: "A1 could not use \(device.name)"])
+            }
+        }
         let directory = try Self.scratchDirectory()
         let url = directory.appendingPathComponent("a1-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString).caf")
         lock.lock()
@@ -632,6 +716,33 @@ public final class AudioCapture: @unchecked Sendable {
         for index in 0..<Int(buffer.frameLength) { sum += channel[index] * channel[index] }
         let rms = sqrt(sum / Float(buffer.frameLength))
         return min(max((20 * log10(max(rms, 0.000_001)) + 55) / 45, 0), 1)
+    }
+
+    private static func defaultInputDeviceID() -> AudioDeviceID {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var deviceID = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID) == noErr
+        else { return 0 }
+        return deviceID
+    }
+
+    private static func stringProperty(
+        _ selector: AudioObjectPropertySelector, deviceID: AudioDeviceID
+    ) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(
+            deviceID, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeUnretainedValue() as String?
     }
 }
 

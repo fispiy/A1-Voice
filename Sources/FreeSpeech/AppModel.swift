@@ -60,6 +60,14 @@ final class AppModel: ObservableObject {
         rawValue: UserDefaults.standard.string(forKey: "speechLanguage") ?? "") ?? .automatic {
             didSet { UserDefaults.standard.set(speechLanguage.rawValue, forKey: "speechLanguage") }
         }
+    @Published var microphonePreference: String = UserDefaults.standard.string(
+        forKey: "microphonePreference") ?? "automatic" {
+            didSet {
+                UserDefaults.standard.set(microphonePreference, forKey: "microphonePreference")
+                capture.setPreferredInputDevice(
+                    uid: microphonePreference == "automatic" ? nil : microphonePreference)
+            }
+        }
     @Published var hotKeyBehavior: HotKeyBehavior = HotKeyBehavior(
         rawValue: UserDefaults.standard.string(forKey: "hotKeyBehavior") ?? "") ?? .hold {
             didSet {
@@ -128,6 +136,8 @@ final class AppModel: ObservableObject {
         }
         let audioMeter = meter
         capture.onLevel = { [weak audioMeter] level in audioMeter?.ingest(level) }
+        capture.setPreferredInputDevice(
+            uid: microphonePreference == "automatic" ? nil : microphonePreference)
         if historyEnabled { loadHistoryIfNeeded() }
         Task { [weak self] in await self?.reloadInstalledPacksFromDisk() }
     }
@@ -146,6 +156,13 @@ final class AppModel: ObservableObject {
         case .success: return "Done"
         case .error(let message): return message
         }
+    }
+
+    var inputDevices: [AudioInputDevice] { AudioCapture.inputDevices() }
+
+    var resolvedInputDevice: AudioInputDevice? {
+        AudioCapture.resolvedInputDevice(
+            preferredUID: microphonePreference == "automatic" ? nil : microphonePreference)
     }
 
     var isListening: Bool { state == .listening }
