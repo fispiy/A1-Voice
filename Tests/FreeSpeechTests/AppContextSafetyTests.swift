@@ -30,6 +30,33 @@ final class AppContextSafetyTests: XCTestCase {
         XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Preview", bundleIdentifier: "com.apple.Preview",
             role: "AXButton", subrole: ""))
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
+            appName: "Codex", bundleIdentifier: "com.openai.codex",
+            role: "AXUnknownEditor", subrole: ""))
+    }
+
+    func testRendererOwnershipRequiresSameApplicationIdentity() {
+        XCTAssertTrue(ProcessOwnershipClassifier.isSameApplication(
+            frontProcessIdentifier: 100, frontBundleIdentifier: "com.openai.codex",
+            frontBundlePath: "/Applications/Codex.app",
+            focusedProcessIdentifier: 101,
+            focusedBundleIdentifier: "com.openai.codex.helper.renderer",
+            focusedBundlePath: "/Applications/Codex.app/Contents/Frameworks/Codex Helper.app"))
+        XCTAssertTrue(ProcessOwnershipClassifier.isSameApplication(
+            frontProcessIdentifier: 100, frontBundleIdentifier: "com.example.app",
+            frontBundlePath: "/Applications/Example.app",
+            focusedProcessIdentifier: 102, focusedBundleIdentifier: nil,
+            focusedBundlePath: "/Applications/Example.app/Contents/Frameworks/Helper.app"))
+        XCTAssertFalse(ProcessOwnershipClassifier.isSameApplication(
+            frontProcessIdentifier: 100, frontBundleIdentifier: "com.openai.codex",
+            frontBundlePath: "/Applications/Codex.app",
+            focusedProcessIdentifier: 200,
+            focusedBundleIdentifier: "com.attacker.codex",
+            focusedBundlePath: "/Applications/Other.app"))
+        XCTAssertFalse(ProcessOwnershipClassifier.isSameApplication(
+            frontProcessIdentifier: 100, frontBundleIdentifier: "",
+            frontBundlePath: nil, focusedProcessIdentifier: 200,
+            focusedBundleIdentifier: nil, focusedBundlePath: nil))
     }
 
     func testCustomShortcutPersistsAndLegacyDefaultMigrates() {

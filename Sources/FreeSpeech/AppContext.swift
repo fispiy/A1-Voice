@@ -10,6 +10,7 @@ struct AppContextSnapshot {
     let applicationName: String
     let bundleIdentifier: String
     let processIdentifier: pid_t
+    let focusedProcessIdentifier: pid_t
     let role: String
     let selectedText: String
     let selectedRange: TextRange?
@@ -64,9 +65,17 @@ final class AppContextService {
             hasElectronFramework: electronFramework.map(FileManager.default.fileExists) ?? false)
         let classificationSucceeded = element != nil && roleValue != nil
         var initialPID: pid_t = 0
-        let pidMatches = element != nil
+        let resolvedElementProcess = element != nil
             && AXUIElementGetPid(element!, &initialPID) == .success
-            && initialPID == application?.processIdentifier
+        let elementApplication = resolvedElementProcess
+            ? NSRunningApplication(processIdentifier: initialPID) : nil
+        let pidMatches = resolvedElementProcess && ProcessOwnershipClassifier.isSameApplication(
+            frontProcessIdentifier: application?.processIdentifier ?? 0,
+            frontBundleIdentifier: bundle,
+            frontBundlePath: application?.bundleURL?.path,
+            focusedProcessIdentifier: initialPID,
+            focusedBundleIdentifier: elementApplication?.bundleIdentifier,
+            focusedBundlePath: elementApplication?.bundleURL?.path)
         let secure = protectedApp || Self.isSecure(role: role, subrole: subrole)
         // Classification and app exclusion happen before any selection content is read.
         let readable = classificationSucceeded && pidMatches && !secure && !isTerminal
@@ -83,6 +92,7 @@ final class AppContextService {
             applicationName: appName,
             bundleIdentifier: bundle,
             processIdentifier: application?.processIdentifier ?? 0,
+            focusedProcessIdentifier: initialPID,
             role: role,
             selectedText: selected,
             selectedRange: range,
@@ -121,7 +131,7 @@ final class AppContextService {
         }
         var elementPID: pid_t = 0
         guard AXUIElementGetPid(currentElement, &elementPID) == .success,
-              elementPID == original.processIdentifier else {
+              elementPID == original.focusedProcessIdentifier else {
             return .held("The focused control belongs to a different process")
         }
 
@@ -369,7 +379,41 @@ enum DestinationCapabilityClassifier {
         guard !accessibilityRole.contains("secure"), !accessibilityRole.contains("password") else {
             return false
         }
+        let identity = "\(appName) \(bundleIdentifier)".lowercased()
+        if !accessibilityRole.isEmpty,
+           identity.contains("codex") || identity.contains("com.openai.codex") {
+            return true
+        }
         let editableRoles = ["textfield", "textarea", "searchfield", "combobox", "webarea", "group", "statictext"]
         return editableRoles.contains(where: accessibilityRole.contains)
+    }
+}
+
+enum ProcessOwnershipClassifier {
+    /// Chromium and Electron may expose an editor through an application-owned helper PID.
+    /// Accept only the main process itself, a related bundle identifier, or a helper nested
+    /// inside the frontmost application's own bundle.
+    static func isSameApplication(
+        frontProcessIdentifier: pid_t,
+        frontBundleIdentifier: String,
+        frontBundlePath: String?,
+        focusedProcessIdentifier: pid_t,
+        focusedBundleIdentifier: String?,
+        focusedBundlePath: String?
+    ) -> Bool {
+        guard frontProcessIdentifier > 0, focusedProcessIdentifier > 0 else { return false }
+        if frontProcessIdentifier == focusedProcessIdentifier { return true }
+
+        let frontID = frontBundleIdentifier.lowercased()
+        let focusedID = focusedBundleIdentifier?.lowercased() ?? ""
+        if !frontID.isEmpty,
+           focusedID == frontID || focusedID.hasPrefix(frontID + ".") {
+            return true
+        }
+
+        guard let frontBundlePath, let focusedBundlePath else { return false }
+        let front = URL(fileURLWithPath: frontBundlePath).standardizedFileURL.path
+        let focused = URL(fileURLWithPath: focusedBundlePath).standardizedFileURL.path
+        return focused.hasPrefix(front + "/Contents/")
     }
 }
