@@ -4,9 +4,9 @@ import ApplicationServices
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum State: Equatable { case idle, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, error(String) }
+    enum State: Equatable { case idle, preparingEditor, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, error(String) }
     enum Mode { case dictation, edit }
-    enum PackState: Equatable { case notInstalled, installing, ready, failed(String) }
+    enum PackState: Equatable { case notInstalled, installed, installing, ready, failed(String) }
     struct PendingDraft: Identifiable {
         enum Outcome: String { case held, unsupported, rejected, uncertain, cleanupFailure }
         let id = UUID()
@@ -106,6 +106,8 @@ final class AppModel: ObservableObject {
     private var activeSessionID: UUID?
     private var holdSessionID: UUID?
     private var pipelineTask: Task<Void, Never>?
+    private var cleanupPreparationTask: Task<Void, Never>?
+    private var creatorPreparationTask: Task<Void, Never>?
     private var dismissWorkItem: DispatchWorkItem?
     private var transitionOwner = DeferredStateOwner<State>()
     private var pendingEditSnapshot: AppContextSnapshot?
@@ -123,6 +125,7 @@ final class AppModel: ObservableObject {
     var stateLabel: String {
         switch state {
         case .idle: return "Ready"
+        case .preparingEditor: return "Preparing editor"
         case .listening: return mode == .edit ? "Say the edit" : "Listening"
         case .transcribing: return "Transcribing"
         case .cleaning: return "Polishing"
@@ -188,14 +191,10 @@ final class AppModel: ObservableObject {
             catch { corePack = .failed("Installed Core Voice Pack could not be loaded offline: \(error.localizedDescription)") }
         }
         if UserDefaults.standard.bool(forKey: "cleanupPackInstalled") {
-            cleanupPack = .installing
-            do { try await cleanup.prepare(allowDownload: false); cleanupPack = .ready }
-            catch { cleanupPack = .failed("Installed Cleanup Pack could not be loaded offline: \(error.localizedDescription)") }
+            cleanupPack = .installed
         }
         if UserDefaults.standard.bool(forKey: "creatorPackInstalled") {
-            creatorPack = .installing
-            do { try await writer.prepare(allowDownload: false); creatorPack = .ready }
-            catch { creatorPack = .failed("Installed Creator Pack could not be loaded offline: \(error.localizedDescription)") }
+            creatorPack = .installed
         }
     }
 
@@ -217,6 +216,10 @@ final class AppModel: ObservableObject {
             return
         }
         guard state == .idle || isTerminalState else { return }
+        if requestedMode == .edit, creatorPack == .installed {
+            prepareCreatorAndStartEditing()
+            return
+        }
         start(requestedMode)
     }
 
@@ -297,6 +300,8 @@ final class AppModel: ObservableObject {
         cancelDelayedUI()
         pipelineTask?.cancel()
         pipelineTask = nil
+        creatorPreparationTask?.cancel()
+        creatorPreparationTask = nil
         activeSessionID = nil
         holdSessionID = nil
         snapshot = nil
@@ -494,11 +499,57 @@ final class AppModel: ObservableObject {
             meter.start()
             state = .listening
             performanceTrace?.mark(.recordingReady)
+            if requestedMode == .dictation { prepareCleanupIfInstalled() }
             overlay?.show()
         } catch {
             activeSessionID = nil
             snapshot = nil
             fail(error.localizedDescription)
+        }
+    }
+
+    private func prepareCleanupIfInstalled() {
+        guard cleanupPack == .installed, cleanupPreparationTask == nil else { return }
+        cleanupPack = .installing
+        cleanupPreparationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await cleanup.prepare(allowDownload: false)
+                guard !Task.isCancelled else { return }
+                cleanupPack = .ready
+            } catch {
+                guard !Task.isCancelled else { return }
+                cleanupPack = .failed(
+                    "Installed Cleanup Pack could not be loaded offline: \(error.localizedDescription)")
+            }
+            cleanupPreparationTask = nil
+        }
+    }
+
+    private func prepareCreatorAndStartEditing() {
+        cancelDelayedUI()
+        creatorPreparationTask?.cancel()
+        creatorPack = .installing
+        state = .preparingEditor
+        performanceTrace = PipelineTrace()
+        performanceTrace?.mark(.shortcutDown)
+        overlay?.show()
+        creatorPreparationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await writer.prepare(allowDownload: false)
+                guard !Task.isCancelled else { return }
+                creatorPack = .ready
+                creatorPreparationTask = nil
+                state = .idle
+                start(.edit)
+            } catch {
+                guard !Task.isCancelled else { return }
+                creatorPack = .failed(
+                    "Installed Creator Pack could not be loaded offline: \(error.localizedDescription)")
+                creatorPreparationTask = nil
+                fail("The Creator Pack could not be prepared. Retry it in Voice packs.")
+            }
         }
     }
 

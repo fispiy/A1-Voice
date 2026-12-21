@@ -260,6 +260,7 @@ private struct PackRow: View {
                 Spacer()
                 switch state {
                 case .ready: Label("Ready", systemImage: "checkmark.circle")
+                case .installed: Label("Installed", systemImage: "internaldrive")
                 case .installing: ProgressView("Preparing…").controlSize(.small)
                 case .notInstalled: Button("Download", action: action).buttonStyle(.borderedProminent)
                 case .failed: Button("Retry", action: action)

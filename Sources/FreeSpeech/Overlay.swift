@@ -229,7 +229,8 @@ struct VoiceCapsule: View {
 
     private var statusIcon: String {
         if case .error = model.state { return "exclamationmark" }
-        if model.state == .transcribing || model.state == .cleaning || model.state == .editing { return "ellipsis" }
+        if model.state == .preparingEditor || model.state == .transcribing
+            || model.state == .cleaning || model.state == .editing { return "ellipsis" }
         return "checkmark"
     }
 }
