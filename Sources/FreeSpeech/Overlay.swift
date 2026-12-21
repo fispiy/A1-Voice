@@ -11,7 +11,7 @@ final class OverlayController: NSObject {
     init(model: AppModel) {
         self.model = model
         window = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 312, height: 66),
+            contentRect: NSRect(x: 0, y: 0, width: 312, height: 56),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -32,9 +32,11 @@ final class OverlayController: NSObject {
         let wasVisible = window.isVisible
         let size: NSSize
         switch model.state {
-        case .reviewingEdit, .reviewingInsertion: size = NSSize(width: 520, height: 460)
-        case .error: size = NSSize(width: 396, height: 128)
-        default: size = NSSize(width: 312, height: 66)
+        case .reviewingEdit: size = NSSize(width: 520, height: 430)
+        case .reviewingInsertion: size = NSSize(width: 500, height: 330)
+        case .error: size = NSSize(width: 380, height: 128)
+        case .success: size = NSSize(width: 148, height: 56)
+        default: size = NSSize(width: 312, height: 56)
         }
         window.setContentSize(size)
         position()
@@ -122,35 +124,26 @@ struct VoiceCapsule: View {
     }
 
     private func insertionReview(text: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack {
-                Label("Confirm browser destination", systemImage: "safari")
-                    .font(.headline)
+                Text("Insert into this page?").font(.title3.weight(.semibold))
                 Spacer()
                 Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
             }
-            Text("A browser can reuse the same text field while switching tabs, pages, or conversations. Confirm that the intended destination is still visible before inserting.")
+            Text(text).font(.title3).lineSpacing(3).textSelection(.enabled)
+                .frame(maxWidth: .infinity, maxHeight: 120, alignment: .topLeading)
+            Text("Check that the right tab and text field are still open.")
                 .font(.callout).foregroundStyle(.secondary)
-            ScrollView {
-                Text(text)
-                    .font(.body)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 250, maxHeight: 250)
-            .background(.black.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel, action: model.cancelPendingInsertion)
-                Button("Insert here", action: model.approvePendingInsertion)
-                    .buttonStyle(.borderedProminent)
+                Button("Insert", action: model.approvePendingInsertion)
+                    .buttonStyle(.borderedProminent).tint(A1Brand.ink)
             }
         }
-        .padding(20)
-        .frame(width: 510, height: 450)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.18)))
+        .padding(24).frame(width: 490, height: 320)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(A1Brand.hairline))
     }
 
     @ViewBuilder private var compactCapsule: some View {
@@ -172,29 +165,31 @@ struct VoiceCapsule: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         } else {
             HStack(spacing: 12) {
-                if model.isListening {
-                    LevelMeter(meter: model.meter).frame(width: 38, height: 32)
+                if model.state == .success {
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
+                    Text("Inserted").font(.system(size: 15, weight: .semibold))
                 } else {
-                    Image(systemName: statusIcon).frame(width: 38)
-                }
-                Text(model.stateLabel).font(.headline)
-                Spacer(minLength: 4)
-                if model.isListening {
-                    Button(action: model.stopDictation) {
-                        Image(systemName: "stop.fill").frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.16), in: Circle())
-                    }.accessibilityLabel("Finish dictation")
-                }
-                if model.state != .success && model.state != .idle {
                     Button(action: model.cancelDictation) {
-                        Image(systemName: "xmark").frame(width: 32, height: 32)
+                        Image(systemName: "xmark").frame(width: 40, height: 40)
+                            .background(Color.white.opacity(0.11), in: Circle())
                     }.accessibilityLabel("Cancel dictation")
+                    if model.isListening {
+                        LevelMeter(meter: model.meter).frame(maxWidth: .infinity, maxHeight: 40)
+                        Button(action: model.stopDictation) {
+                            Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(A1Brand.ink).frame(width: 40, height: 40)
+                                .background(Color.white, in: Circle())
+                        }.accessibilityLabel("Finish dictation")
+                    } else {
+                        Text(model.stateLabel).font(.system(size: 15, weight: .semibold))
+                        ProcessingDots().frame(maxWidth: .infinity)
+                    }
                 }
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .frame(height: 54)
+            .padding(.horizontal, model.state == .success ? 20 : 8)
+            .frame(width: model.state == .success ? 136 : 312, height: 56)
             .background(A1Brand.ink, in: Capsule())
         }
     }
@@ -202,28 +197,23 @@ struct VoiceCapsule: View {
     private func editReview(original: String, replacement: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Review selected edit", systemImage: "text.badge.checkmark")
-                    .font(.headline)
+                Text("Replace selected text?").font(.title3.weight(.semibold))
                 Spacer()
                 Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
             }
-            HStack(alignment: .top, spacing: 12) {
-                reviewColumn("Original", text: original, comparedTo: replacement)
-                reviewColumn("Replacement", text: replacement, comparedTo: original)
-            }
-            Text("Changed words, names and numbers are highlighted. A1 will re-check the original field and selection only when you apply.")
-                .font(.caption).foregroundStyle(.secondary)
+            reviewColumn("Original", text: original, comparedTo: replacement)
+            Divider()
+            reviewColumn("Replacement", text: replacement, comparedTo: original)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel, action: model.cancelPendingEdit)
-                Button("Apply replacement", action: model.approvePendingEdit)
-                    .buttonStyle(.borderedProminent)
+                Button("Replace", action: model.approvePendingEdit)
+                    .buttonStyle(.borderedProminent).tint(A1Brand.ink)
             }
         }
-        .padding(20)
-        .frame(width: 510, height: 450)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.18)))
+        .padding(24).frame(width: 510, height: 420)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(A1Brand.hairline))
     }
 
     private func reviewColumn(_ title: String, text: String, comparedTo: String) -> some View {
@@ -231,13 +221,11 @@ struct VoiceCapsule: View {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             ScrollView {
                 Text(highlighted(text, comparedTo: comparedTo))
-                    .font(.body.monospaced())
+                    .font(.body)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 260, maxHeight: 260)
-            .background(.black.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+            .frame(maxWidth: .infinity, minHeight: 80, maxHeight: 100)
         }
     }
 
@@ -264,15 +252,14 @@ struct VoiceCapsule: View {
 private struct LevelMeter: View {
     @ObservedObject var meter: AudioMeter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var level: Float { min(1, max(0, meter.level)) }
-
     var body: some View {
         HStack(alignment: .center, spacing: 3) {
-            ForEach(0..<5, id: \.self) { index in
+            ForEach(0..<24, id: \.self) { index in
+                let sample = meter.samples.indices.contains(index) ? meter.samples[index] : meter.level
                 Capsule()
-                    .fill(Color.white.opacity(0.82))
-                    .frame(width: 4, height: max(7, CGFloat(level) * CGFloat([14, 24, 32, 22, 12][index])))
-                    .animation(reduceMotion ? nil : .linear(duration: 0.06), value: level)
+                    .fill(A1Brand.voiceColor(at: Double(index) / 23))
+                    .frame(width: 3, height: max(4, CGFloat(sample) * 38))
+                    .animation(reduceMotion ? nil : .linear(duration: 0.06), value: sample)
             }
         }
         .frame(maxHeight: .infinity)
@@ -283,6 +270,7 @@ private struct LevelMeter: View {
 @MainActor
 final class AudioMeter: ObservableObject {
     @Published private(set) var level: Float = 0
+    @Published private(set) var samples: [Float] = Array(repeating: 0, count: 24)
     nonisolated private let sample = MeterSample()
     private var timer: Timer?
 
@@ -298,6 +286,8 @@ final class AudioMeter: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.level = self.sample.get()
+                self.samples.removeFirst()
+                self.samples.append(self.level)
             }
         }
     }
@@ -307,6 +297,21 @@ final class AudioMeter: ObservableObject {
         timer = nil
         sample.set(0)
         level = 0
+        samples = Array(repeating: 0, count: 24)
+    }
+}
+
+private struct ProcessingDots: View {
+    @State private var phase = false
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<12, id: \.self) { index in
+                Capsule().fill(Color.white.opacity(0.55))
+                    .frame(width: 3, height: 4)
+                    .offset(y: phase ? (index.isMultiple(of: 2) ? -3 : 3) : 0)
+                    .animation(.easeInOut(duration: 0.8).repeatForever().delay(Double(index) * 0.035), value: phase)
+            }
+        }.onAppear { phase = true }.accessibilityHidden(true)
     }
 }
 

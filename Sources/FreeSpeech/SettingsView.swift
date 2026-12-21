@@ -1,507 +1,766 @@
-import Combine
 import AppKit
 import ApplicationServices
 import AVFoundation
+import Combine
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
-    @State private var section: Page? = .dictation
+    @State private var page: Page = .home
+    @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+    @State private var accessibility = AXIsProcessTrusted()
+    private let permissionTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private enum Page: String, CaseIterable, Identifiable {
-        case dictation = "Dictation", shortcuts = "Shortcuts", vocabulary = "Vocabulary"
-        case history = "History", models = "Voice packs", privacy = "Privacy"
+        case home = "Home"
+        case vocabulary = "Vocabulary"
+        case style = "Style"
+        case shortcuts = "Shortcuts"
+        case packs = "Voice packs"
+        case settings = "Settings"
+
         var id: Self { self }
         var icon: String {
             switch self {
-            case .dictation: return "waveform"
-            case .shortcuts: return "keyboard"
+            case .home: return "house"
             case .vocabulary: return "text.book.closed"
-            case .history: return "clock"
-            case .models: return "arrow.down.circle"
-            case .privacy: return "hand.raised"
+            case .style: return "text.alignleft"
+            case .shortcuts: return "keyboard"
+            case .packs: return "arrow.down.to.line"
+            case .settings: return "slider.horizontal.3"
             }
         }
     }
 
+    private var ready: Bool {
+        model.corePack == .ready && microphone == .authorized && accessibility
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    A1Logo(size: 26)
-                    Text("A1 Voice").font(.headline)
-                }.padding(.horizontal, 16).padding(.top, 20)
-                List(Page.allCases, selection: $section) { page in
-                    Label(page.rawValue, systemImage: page.icon).tag(page)
-                }.listStyle(.sidebar)
-                if model.pendingDraft != nil {
-                    Button("Review held draft") { section = .dictation }
-                        .padding(.horizontal, 14).padding(.bottom, 14)
-                }
-            }.frame(width: 182)
-            Divider()
-            Group {
-                switch section ?? .dictation {
-                case .dictation: DictationPage(model: model) { section = .shortcuts }
-                case .shortcuts: ShortcutPage(model: model)
-                case .history: HistoryView(model: model).padding(24)
-                case .models: ModelsView(model: model)
-                case .vocabulary: ScrollView { VocabularyView(model: model).padding(24) }
-                case .privacy: ScrollView { PrivacyView(model: model).padding(24) }
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        Group {
+            if ready {
+                appShell
+            } else {
+                FirstRunSetup(
+                    model: model,
+                    microphone: microphone,
+                    accessibility: accessibility,
+                    refresh: refreshPermissions)
+            }
         }
-        .onChange(of: model.pendingDraft?.id) { _, id in
-            if id != nil { section = .dictation }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { refreshPermissions() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshPermissions()
+        }
+        .onReceive(permissionTimer) { _ in refreshPermissions() }
+    }
+
+    private var appShell: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 9) {
+                    A1Logo(size: 28)
+                    Text("A1 Voice").font(.system(size: 16, weight: .semibold))
+                }.padding(.horizontal, 18).padding(.top, 22)
+
+                VStack(spacing: 3) {
+                    ForEach(Page.allCases.filter { $0 != .settings }) { item in
+                        SidebarButton(page: item, selection: $page)
+                    }
+                    Spacer()
+                    SidebarButton(page: .settings, selection: $page)
+                }
+            }
+            .padding(.bottom, 14)
+            .frame(width: 212)
+            .background(A1Brand.sidebar)
+
+            Group {
+                switch page {
+                case .home: HomePage(model: model, showShortcuts: { page = .shortcuts })
+                case .vocabulary: VocabularyPage(model: model)
+                case .style: StylePage(model: model)
+                case .shortcuts: ShortcutsPage(model: model)
+                case .packs: VoicePacksPage(model: model)
+                case .settings: PreferencesPage(model: model, refreshPermissions: refreshPermissions)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onChange(of: model.pendingDraft?.id) { _, id in if id != nil { page = .home } }
+    }
+
+    private func refreshPermissions() {
+        microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+        accessibility = AXIsProcessTrusted()
+    }
+
+    private struct SidebarButton: View {
+        let page: Page
+        @Binding var selection: Page
+
+        var body: some View {
+            Button { selection = page } label: {
+                Label(page.rawValue, systemImage: page.icon)
+                    .font(.system(size: 14, weight: selection == page ? .semibold : .regular))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 11).frame(height: 36)
+                    .background(selection == page ? A1Brand.selected : .clear,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain).padding(.horizontal, 12)
         }
     }
 }
 
-private struct DictationPage: View {
+private struct HomePage: View {
     @ObservedObject var model: AppModel
     let showShortcuts: () -> Void
-    @State private var mic = AVCaptureDevice.authorizationStatus(for: .audio)
-    @State private var trusted = AXIsProcessTrusted()
-    private let permissionTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    @State private var sample = ""
-    @FocusState private var practicing: Bool
+    @State private var query = ""
+    @State private var pressing = false
 
-    private var ready: Bool {
-        model.corePack == .ready && trusted && mic == .authorized
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VoiceHero(model: model, pressing: $pressing)
+
+                if let draft = model.pendingDraft {
+                    HeldDraftCard(model: model, draft: draft)
+                }
+
+                HStack(spacing: 14) {
+                    CompactPicker(title: "Language") {
+                        Picker("Language", selection: $model.speechLanguage) {
+                            ForEach(SpeechLanguagePreference.allCases) { Text($0.title).tag($0) }
+                        }
+                    }
+                    CompactPicker(title: "Microphone") {
+                        Picker("Microphone", selection: $model.microphonePreference) {
+                            Text("Automatic (\(AudioCapture.resolvedInputDeviceName(preferredUID: nil)))")
+                                .tag("automatic")
+                            ForEach(model.inputDevices) { Text($0.name).tag($0.id) }
+                        }
+                    }
+                    CompactPicker(title: "Style") {
+                        Picker("Style", selection: $model.selectedProfile) {
+                            ForEach(WritingProfile.allCases) { Text($0.title).tag($0) }
+                        }
+                    }
+                }
+
+                if let issue = model.dictationHotKeyError {
+                    HStack {
+                        Label(issue, systemImage: "keyboard.badge.exclamationmark")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Choose another", action: showShortcuts)
+                    }
+                    .padding(14).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 11))
+                }
+
+                if model.recentSuccessfulText != nil, !model.firstUseComplete {
+                    HStack(spacing: 14) {
+                        Image(systemName: "arrow.uturn.backward.circle").font(.title2)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Confirm undo once").fontWeight(.semibold)
+                            Text("Return to the destination and press Command–Z. The inserted sentence should disappear.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Undo worked", action: model.confirmFirstUseUndo)
+                            .buttonStyle(.borderedProminent).tint(A1Brand.ink)
+                    }
+                    .padding(16).overlay(RoundedRectangle(cornerRadius: 14).stroke(A1Brand.hairline))
+                }
+
+                HistoryTable(model: model, query: $query)
+            }
+            .frame(maxWidth: 1000, alignment: .leading)
+            .padding(.horizontal, 44).padding(.vertical, 28)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+    }
+}
+
+private struct VoiceHero: View {
+    @ObservedObject var model: AppModel
+    @Binding var pressing: Bool
+
+    private var lead: String {
+        switch model.state {
+        case .listening: return "Listening"
+        case .transcribing: return "Transcribing"
+        case .cleaning: return "Polishing"
+        case .editing: return "Rewriting"
+        default: return model.hotKeyBehavior == .hold ? "Hold" : "Press"
+        }
     }
 
-    private func refresh() {
-        mic = AVCaptureDevice.authorizationStatus(for: .audio)
-        trusted = AXIsProcessTrusted()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 13) {
+                Text(lead).font(.system(size: 38, weight: .semibold, design: .rounded))
+                if !model.isListening && model.state != .transcribing && model.state != .cleaning {
+                    ShortcutKeys(label: model.dictationShortcut.label, large: true)
+                    Text(model.hotKeyBehavior == .hold ? "and talk" : "to dictate")
+                        .font(.system(size: 38, weight: .semibold, design: .rounded))
+                }
+            }
+            .foregroundStyle(.white)
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: .infinity) { } onPressingChanged: { down in
+                guard model.hotKeyBehavior == .hold else {
+                    if down { model.toggleDictation() }
+                    return
+                }
+                if down && !pressing {
+                    pressing = true
+                    model.dictationHotKeyPressed()
+                } else if !down && pressing {
+                    pressing = false
+                    model.dictationHotKeyReleased()
+                }
+            }
+
+            VoiceWave(samples: model.meter.samples, active: model.isListening, count: 72)
+                .frame(height: 104)
+        }
+        .padding(.horizontal, 36).padding(.top, 31).padding(.bottom, 22)
+        .background(A1Brand.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(lead), shortcut \(model.dictationShortcut.label)")
+    }
+}
+
+private struct VoiceWave: View {
+    let samples: [Float]
+    let active: Bool
+    let count: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 4) {
+            ForEach(0..<count, id: \.self) { index in
+                let sample = samples.isEmpty ? 0 : samples[index % samples.count]
+                let pattern = abs(sin(Double(index) * 0.41 + 0.6) * cos(Double(index) * 0.17 + 0.2))
+                Capsule()
+                    .fill(active ? A1Brand.voiceColor(at: Double(index) / Double(max(1, count - 1))) : A1Brand.voiceAtRest)
+                    .frame(width: 4, height: active ? max(5, CGFloat(sample) * 86 + CGFloat(pattern) * 18) : 4)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: sample)
+            }
+        }.frame(maxWidth: .infinity).accessibilityHidden(true)
+    }
+}
+
+private struct CompactPicker<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            content().labelsHidden().frame(maxWidth: .infinity)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct HeldDraftCard: View {
+    @ObservedObject var model: AppModel
+    let draft: AppModel.PendingDraft
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Draft held for \(draft.destination)").font(.system(size: 17, weight: .semibold))
+                Spacer()
+                Text(draft.reason).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(draft.text).font(.system(size: 17)).lineSpacing(3).textSelection(.enabled)
+            HStack {
+                Spacer()
+                Button("Discard", role: .destructive, action: model.discardPendingDraft)
+                Button("Copy draft", action: model.copyPendingDraft)
+                    .buttonStyle(.borderedProminent).tint(A1Brand.ink)
+            }
+        }
+        .padding(20).overlay(RoundedRectangle(cornerRadius: 14).stroke(A1Brand.hairline))
+    }
+}
+
+private struct HistoryTable: View {
+    @ObservedObject var model: AppModel
+    @Binding var query: String
+
+    private var filtered: [TranscriptRecord] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return model.history }
+        return model.history.filter { "\($0.text) \($0.application)".lowercased().contains(needle) }
+    }
+
+    private var groups: [(Date, [TranscriptRecord])] {
+        let calendar = Calendar.current
+        let values = Dictionary(grouping: filtered) { calendar.startOfDay(for: $0.createdAt) }
+        return values.keys.sorted(by: >).map { ($0, values[$0] ?? []) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("History").font(.system(size: 17, weight: .semibold))
+                Spacer()
+                if model.historyEnabled {
+                    TextField("Search", text: $query).textFieldStyle(.plain)
+                        .padding(.horizontal, 11).frame(width: 230, height: 34)
+                        .background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 9))
+                }
+            }.padding(.bottom, 6)
+
+            if !model.historyEnabled {
+                VStack(spacing: 14) {
+                    Text("History is off").font(.title3.weight(.semibold))
+                    Text("Turn it on to keep your last 50 dictations, encrypted on this Mac.")
+                        .foregroundStyle(.secondary)
+                    Button("Turn on history") { model.historyEnabled = true }
+                        .buttonStyle(.borderedProminent).tint(A1Brand.ink)
+                }.frame(maxWidth: .infinity).padding(.vertical, 52).overlay(alignment: .top) { Divider() }
+            } else if filtered.isEmpty {
+                ContentUnavailableView(query.isEmpty ? "No dictations yet" : "No matches",
+                                       systemImage: "waveform")
+                    .frame(maxWidth: .infinity).padding(.vertical, 34)
+            } else {
+                ForEach(groups, id: \.0) { day, items in
+                    Text(dayLabel(day)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.top, 6)
+                    ForEach(items) { item in
+                        HStack(spacing: 12) {
+                            Text(item.createdAt, style: .time).font(.caption).foregroundStyle(.secondary)
+                                .frame(width: 74, alignment: .leading)
+                            Text(item.text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(item.application).font(.caption).foregroundStyle(.secondary)
+                            Button { model.copy(item.text) } label: { Image(systemName: "doc.on.doc") }
+                                .buttonStyle(.borderless).accessibilityLabel("Copy dictation")
+                        }.padding(.vertical, 9).overlay(alignment: .top) { Divider() }
+                    }
+                }
+            }
+        }.onAppear { model.loadHistoryIfNeeded() }
+    }
+
+    private func dayLabel(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+}
+
+private struct VocabularyPage: View {
+    @ObservedObject var model: AppModel
+    @State private var newTerm = ""
+
+    private var terms: [String] {
+        model.vocabularyText.split(whereSeparator: { $0 == "\n" || $0 == "," })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private var groups: [(String, [String])] {
+        Dictionary(grouping: terms) { String($0.prefix(1)).uppercased() }
+            .sorted { $0.key < $1.key }
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                statusHeader
-                if let draft = model.pendingDraft {
-                    A1Card(accent: A1Brand.coral) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Label(draft.title, systemImage: "doc.text.magnifyingglass").font(.headline)
-                            Text(draft.destination + " · " + draft.reason).foregroundStyle(.secondary)
-                            Text(draft.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                            HStack {
-                                Button("Discard", role: .destructive, action: model.discardPendingDraft)
-                                Spacer()
-                                Button("Copy and dismiss", action: model.copyPendingDraft)
-                                    .buttonStyle(.borderedProminent).tint(A1Brand.cobalt)
+            VStack(alignment: .leading, spacing: 22) {
+                PageTitle("Vocabulary", detail: "Names, products and terms stay on this Mac.")
+                HStack(spacing: 10) {
+                    TextField("Name, product or term", text: $newTerm)
+                        .textFieldStyle(.roundedBorder).onSubmit(add)
+                    Button("Add", action: add).buttonStyle(.borderedProminent).tint(A1Brand.ink)
+                        .disabled(newTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if terms.isEmpty {
+                    ContentUnavailableView("No custom words", systemImage: "text.book.closed",
+                                           description: Text("Add a name or term A1 should preserve."))
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 34)], alignment: .leading, spacing: 18) {
+                        ForEach(groups, id: \.0) { letter, values in
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(values.enumerated()), id: \.element) { offset, term in
+                                    HStack {
+                                        Text(offset == 0 ? letter : "").font(.title3.weight(.semibold))
+                                            .foregroundStyle(.secondary).frame(width: 28, alignment: .leading)
+                                        Text(term)
+                                        Spacer()
+                                        Button { remove(term) } label: { Image(systemName: "xmark") }
+                                            .buttonStyle(.borderless).foregroundStyle(.secondary)
+                                            .accessibilityLabel("Remove \(term)")
+                                    }.frame(height: 38).overlay(alignment: .top) { Divider() }
+                                }
                             }
                         }
                     }
-                } else if model.recentSuccessfulText != nil {
-                    Button(action: model.copyRecentSuccess) {
-                        Label("Copy last dictation", systemImage: "doc.on.doc")
-                    }.buttonStyle(.bordered)
                 }
-                if model.pendingEditReplacement != nil || model.pendingInsertionText != nil {
-                    Label("Review your draft in the floating panel.", systemImage: "doc.text")
-                }
-                if ready { practice } else { setup }
-                if let issue = model.dictationHotKeyError {
-                    A1Card(accent: A1Brand.coral) {
-                        HStack {
-                            Label(issue, systemImage: "keyboard.badge.exclamationmark")
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Choose shortcuts", action: showShortcuts)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: 760, alignment: .leading).padding(28)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .onAppear { refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refresh()
-        }
-        .onReceive(permissionTimer) { _ in refresh() }
-    }
-
-    private var statusHeader: some View {
-        HStack(spacing: 14) {
-            A1Logo(size: 46)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(ready ? "Ready when you are" : "Set up A1 Voice")
-                    .font(.title2.weight(.semibold))
-                Text(ready ? "Private dictation, entirely on this Mac." : "A few local permissions, then you’re ready.")
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Label(ready ? "Offline" : "Setup", systemImage: ready ? "checkmark.circle.fill" : "circle.dotted")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(ready ? A1Brand.cobalt : .secondary)
-                .padding(.horizontal, 11).padding(.vertical, 7)
-                .background((ready ? A1Brand.cobalt : Color.secondary).opacity(0.10), in: Capsule())
-        }
-        .padding(.bottom, 4)
-    }
-
-    @ViewBuilder private var setup: some View {
-        Text("A1 turns speech into text on this Mac. Start with one voice pack.")
-            .foregroundStyle(.secondary)
-        PackRow(title: "Basic Dictation", subtitle: "Download once to dictate offline.",
-                size: "About 600 MB", state: model.corePack, action: model.installCorePack)
-        microphonePicker
-        if model.corePack == .ready {
-            if mic != .authorized {
-                Label("Microphone", systemImage: "mic").font(.headline)
-                Text("A1 listens while you dictate.").foregroundStyle(.secondary)
-                if mic == .notDetermined {
-                    Button("Allow microphone") {
-                        Task { @MainActor in
-                            _ = await AVCaptureDevice.requestAccess(for: .audio)
-                            refresh()
-                        }
-                    }.buttonStyle(.borderedProminent)
-                } else if mic == .restricted {
-                    Text("Microphone access is restricted on this Mac. Contact its administrator.")
-                } else {
-                    Button("Open Microphone settings") { model.openPrivacySettings(.microphone) }
-                }
-            } else if !trusted {
-                Label("Accessibility", systemImage: "accessibility").font(.headline)
-                Text("Allow A1 to check the selected text and insert your words in the focused field.")
-                Button("Enable Accessibility") {
-                    let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-                    _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-                    refresh()
-                }.buttonStyle(.borderedProminent)
-                Button("Open Accessibility settings") { model.openPrivacySettings(.accessibility) }
-                Text("Running from \(Bundle.main.bundleURL.path)")
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            Button("Check again") { refresh() }.buttonStyle(.link)
+            }.frame(maxWidth: 1000, alignment: .leading).padding(44)
         }
     }
 
-    @ViewBuilder private var practice: some View {
-        if model.recentSuccessfulText != nil, !model.firstUseComplete {
-            A1Card(accent: A1Brand.coral) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("One last safety check", systemImage: "arrow.uturn.backward.circle")
-                        .font(.headline)
-                    Text("Return to the destination and press Command–Z once. The inserted sentence should disappear without changing anything else.")
-                        .foregroundStyle(.secondary)
-                    Button("Undo worked — finish setup", action: model.confirmFirstUseUndo)
-                        .buttonStyle(.borderedProminent).tint(A1Brand.cobalt)
-                }
-            }
-        }
-        if model.dictationHotKeyError == nil {
-            A1Card(accent: A1Brand.violet) {
-                HStack(spacing: 14) {
-                    Image(systemName: "waveform")
-                        .font(.title3.weight(.semibold)).foregroundStyle(.white)
-                        .frame(width: 42, height: 42)
-                        .background(A1Brand.violet, in: Circle())
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(model.hotKeyBehavior == .hold ? "Hold to talk" : "Press to start and stop")
-                            .font(.headline)
-                        Text(model.hotKeyBehavior == .hold ? "Release to transcribe and insert." : "Press again when you finish speaking.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(action: showShortcuts) {
-                        HStack(spacing: 7) {
-                            Image(systemName: "keyboard")
-                            Text(model.dictationShortcut.label).font(.body.monospaced().weight(.semibold))
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(A1Brand.cobalt.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(A1Brand.cobalt.opacity(0.28)))
-                    }.buttonStyle(.plain).accessibilityLabel("Change dictation shortcut")
-                }
-            }
-        }
-        A1Card {
-            VStack(alignment: .leading, spacing: 14) {
-                Label("Dictation settings", systemImage: "slider.horizontal.3")
-                    .font(.headline)
-                preferenceRow("Spoken language", icon: "character.bubble") {
-                    Picker("", selection: $model.speechLanguage) {
-                        ForEach(SpeechLanguagePreference.allCases) { lang in Text(lang.title).tag(lang) }
-                    }.labelsHidden().frame(width: 320)
-                }
-                Divider()
-                preferenceRow("Microphone", icon: "mic") {
-                    microphoneMenu.frame(width: 320)
-                }
-                microphoneGuidance
-                Divider()
-                preferenceRow("Writing style", icon: "text.alignleft") {
-                    Picker("", selection: $model.selectedProfile) {
-                        ForEach(WritingProfile.allCases) { profile in Text(profile.title).tag(profile) }
-                    }.labelsHidden().frame(width: 320)
-                }
-                HStack(spacing: 5) {
-                    Image(systemName: "globe")
-                    Text("Last detected · " + model.detectedLanguageLabel)
-                }.font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        A1Card(accent: A1Brand.cobalt) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Try A1").font(.headline)
-                        Text("Click below, then dictate “Let’s meet at three.”")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if !sample.isEmpty {
-                        Button("Clear") { sample = "" }.buttonStyle(.borderless)
-                    }
-                }
-                TextEditor(text: $sample)
-                    .focused($practicing)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(12).frame(height: 126)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(practicing ? A1Brand.cobalt : A1Brand.hairline, lineWidth: practicing ? 1.5 : 1))
-                    .accessibilityLabel("Practice dictation")
-            }
-        }
+    private func add() {
+        let value = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !terms.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame }) else { return }
+        model.vocabularyText = (terms + [value]).joined(separator: "\n")
+        model.saveVocabulary(); newTerm = ""
     }
 
-    private func preferenceRow<Content: View>(
-        _ title: String, icon: String, @ViewBuilder content: () -> Content
-    ) -> some View {
-        HStack(spacing: 11) {
-            Image(systemName: icon).foregroundStyle(A1Brand.cobalt).frame(width: 20)
-            Text(title).fontWeight(.medium)
-            Spacer()
-            content()
-        }
-    }
-
-    private var microphoneMenu: some View {
-        Picker("", selection: $model.microphonePreference) {
-            Text("Automatic · \(AudioCapture.resolvedInputDeviceName(preferredUID: nil))")
-                .tag("automatic")
-            ForEach(model.inputDevices) { device in
-                Text(device.name + (device.isBluetooth ? " · Bluetooth" : "")).tag(device.id)
-            }
-        }.labelsHidden()
-    }
-
-    @ViewBuilder private var microphoneGuidance: some View {
-        if model.microphonePreference == "automatic",
-           AudioCapture.inputDevices().contains(where: { $0.isBluetooth }),
-           model.resolvedInputDevice?.isBuiltIn == true {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "airpodspro").foregroundStyle(A1Brand.cobalt)
-                Text("Keep listening through AirPods; A1 uses the Mac microphone for clearer words and no Bluetooth clipping.")
-            }.font(.caption).foregroundStyle(.secondary).padding(.leading, 31)
-        } else if model.resolvedInputDevice?.isBluetooth == true {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(A1Brand.coral)
-                Text("Bluetooth microphones may clip the first word. Automatic is recommended.")
-            }.font(.caption).foregroundStyle(.secondary).padding(.leading, 31)
-        }
-    }
-
-    @ViewBuilder private var microphonePicker: some View {
-        preferenceRow("Microphone", icon: "mic") { microphoneMenu.frame(width: 320) }
-        microphoneGuidance
+    private func remove(_ term: String) {
+        model.vocabularyText = terms.filter { $0 != term }.joined(separator: "\n")
+        model.saveVocabulary()
     }
 }
 
-private struct A1Card<Content: View>: View {
-    var accent: Color? = nil
-    @ViewBuilder let content: () -> Content
+private struct StylePage: View {
+    @ObservedObject var model: AppModel
+    private let details: [WritingProfile: String] = [
+        .automatic: "Matches the app you use it in", .email: "Mail, Outlook, Gmail",
+        .message: "Messages, Slack, Discord, Teams", .notes: "Notes, Pages, Word, Notion, Docs",
+        .code: "Xcode, Visual Studio Code, Cursor", .general: "Every other app"
+    ]
 
     var body: some View {
-        content()
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(alignment: .leading) {
-                if let accent {
-                    Capsule().fill(accent).frame(width: 3).padding(.vertical, 12)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PageTitle("Style", detail: "Choose how A1 formats finished dictation.")
+                VStack(spacing: 0) {
+                    ForEach(WritingProfile.allCases) { profile in
+                        Button { model.selectedProfile = profile } label: {
+                            HStack(spacing: 13) {
+                                Image(systemName: model.selectedProfile == profile ? "circle.inset.filled" : "circle")
+                                Text(profile.title).fontWeight(.semibold).frame(width: 100, alignment: .leading)
+                                Text(details[profile] ?? "").foregroundStyle(.secondary)
+                                Spacer()
+                            }.frame(height: 48).contentShape(Rectangle())
+                        }.buttonStyle(.plain).overlay(alignment: .top) { Divider() }
+                    }
                 }
-            }
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(A1Brand.hairline))
+                HStack(alignment: .top, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("You say").font(.caption).foregroundStyle(.secondary)
+                        Text("um let’s meet at two, sorry, three and, uh, bring the draft")
+                    }
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("A1 writes").font(.caption).foregroundStyle(.secondary)
+                        Text("Let’s meet at three and bring the draft.").fontWeight(.semibold)
+                    }
+                }.padding(18).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 14))
+            }.frame(maxWidth: 900, alignment: .leading).padding(44)
+        }
     }
 }
 
-private struct ShortcutPage: View {
+private struct ShortcutsPage: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        Form {
-            SwiftUI.Section("Dictation") {
-                LabeledContent("Shortcut") {
-                    ShortcutRecorder(shortcut: $model.dictationShortcut).frame(width: 170)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                PageTitle("Shortcuts", detail: "Click the keys, then type any available combination.")
+                ShortcutRow(title: "Dictate", issue: model.dictationHotKeyError) {
+                    ShortcutRecorder(shortcut: $model.dictationShortcut).frame(width: 190)
                 }
-                Picker("Behavior", selection: $model.hotKeyBehavior) {
-                    ForEach(AppModel.HotKeyBehavior.allCases) { Text($0.title).tag($0) }
+                HStack(spacing: 14) {
+                    BehaviorChoice(title: "Hold to talk", bars: [10, 22, 30, 18, 26],
+                                   selected: model.hotKeyBehavior == .hold) { model.hotKeyBehavior = .hold }
+                    BehaviorChoice(title: "Press to start and stop", bars: [12, 19, 25, 20, 12],
+                                   selected: model.hotKeyBehavior == .toggle) { model.hotKeyBehavior = .toggle }
                 }
-                if let issue = model.dictationHotKeyError {
-                    Label(issue, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
+                Divider()
+                ShortcutRow(title: "Edit selected text", subtitle: "Needs the Creator Pack", issue: model.editingHotKeyError) {
+                    ShortcutRecorder(shortcut: $model.editingShortcut).frame(width: 190)
                 }
-            }
-            SwiftUI.Section("Edit selection") {
-                LabeledContent("Shortcut") {
-                    ShortcutRecorder(shortcut: $model.editingShortcut).frame(width: 170)
-                }
-                Text("Requires the optional Creator Pack.").foregroundStyle(.secondary)
-                if let issue = model.editingHotKeyError {
-                    Label(issue, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Text("Click a shortcut, then press a modifier by itself, a modifier-and-key combination, or an F-key. macOS-reserved shortcuts are reported as unavailable.")
-                .font(.caption).foregroundStyle(.secondary)
-            SwiftUI.Section("Floating control") {
-                Picker("Position", selection: $model.overlayPlacement) {
-                    ForEach(AppModel.OverlayPlacement.allCases) { placement in
-                        Text(placement.title).tag(placement)
-                    }
-                }
-                Text("Choose a side if the bottom control covers the field you are using.")
-                    .foregroundStyle(.secondary)
-                Toggle("Confirm before inserting in browsers", isOn: $model.confirmBrowserInsertions)
-                Text("Off by default. A1 still revalidates the focused app and control immediately before inserting.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }.formStyle(.grouped)
+            }.frame(maxWidth: 900, alignment: .leading).padding(44)
+        }
     }
 }
 
-private struct ModelsView: View {
+private struct ShortcutRow<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    let issue: String?
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 17, weight: .semibold))
+                    if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer(); content()
+            }
+            if let issue { Label(issue, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+private struct BehaviorChoice: View {
+    let title: String
+    let bars: [CGFloat]
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .center, spacing: 4) {
+                    ForEach(Array(bars.enumerated()), id: \.offset) { _, value in
+                        Capsule().fill(Color.primary).frame(width: 3, height: value)
+                    }
+                    Spacer()
+                }
+                Text(title).fontWeight(.semibold)
+            }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                .background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(selected ? Color.primary : A1Brand.hairline,
+                                                                  lineWidth: selected ? 2 : 1))
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct VoicePacksPage: View {
     @ObservedObject var model: AppModel
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Voice packs").font(.title.bold())
-                PackRow(title: "Basic Dictation", subtitle: "Speech recognition in 25 languages",
-                        size: "About 600 MB", state: model.corePack, action: model.installCorePack)
-                Divider()
-                Text("Optional").font(.headline)
-                PackRow(title: "Cleanup Pack", subtitle: "Clean up English dictation",
-                        size: "About 535 MB", state: model.cleanupPack, action: model.installCleanupPack)
-                PackRow(title: "Creator Pack", subtitle: "Edit selected text by voice",
-                        size: "About 1.4 GB", state: model.creatorPack, action: model.installCreatorPack)
-            }.padding(28)
+                PageTitle("Voice packs", detail: "Download once, then work entirely offline.")
+                PackLine(title: "Basic Dictation", detail: "Speech recognition in 25 languages",
+                         footnote: "Parakeet TDT v3 · CC-BY-4.0", size: "600 MB", dots: 24,
+                         state: model.corePack, action: model.installCorePack)
+                PackLine(title: "Cleanup Pack", detail: "Removes fillers and fixes punctuation in English",
+                         footnote: "Vedu Scribe 0.8B · Apache-2.0", size: "535 MB", dots: 21,
+                         state: model.cleanupPack, action: model.installCleanupPack)
+                PackLine(title: "Creator Pack", detail: "Edits selected text by voice",
+                         footnote: "Qwen 3.5 2B 4-bit · Apache-2.0", size: "1.4 GB", dots: 44,
+                         state: model.creatorPack, action: model.installCreatorPack)
+            }.frame(maxWidth: 900, alignment: .leading).padding(44)
         }
     }
 }
 
-private struct PackRow: View {
-    let title: String
-    let subtitle: String
-    let size: String
+private struct PackLine: View {
+    let title: String, detail: String, footnote: String, size: String
+    let dots: Int
     let state: AppModel.PackState
     let action: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline)
-                    Text(subtitle).foregroundStyle(.secondary)
-                    Text(size).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 17, weight: .semibold))
+                    Text(detail).foregroundStyle(.secondary)
                 }
-                Spacer()
-                switch state {
-                case .ready: Label("Ready", systemImage: "checkmark.circle")
-                case .installed: Label("Installed", systemImage: "internaldrive")
-                case .installing: ProgressView("Preparing…").controlSize(.small)
-                case .notInstalled: Button("Download", action: action).buttonStyle(.borderedProminent)
-                case .failed: Button("Retry", action: action)
+                Spacer(); Text(size).font(.caption).foregroundStyle(.secondary)
+                stateControl
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<dots, id: \.self) { index in
+                    Circle().fill(A1Brand.voiceColor(at: Double(index) / Double(max(1, dots - 1)))).frame(width: 4, height: 4)
                 }
             }
-            if case .failed(let message) = state {
-                Label("The pack could not be prepared. Check your connection and free disk space, then retry.",
-                      systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                DisclosureGroup("Technical details") {
-                    Text(message).font(.caption.monospaced()).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }.padding(.vertical, 6)
+            Text(footnote).font(.caption2).foregroundStyle(.secondary)
+            if case .failed(let message) = state { Text(message).font(.caption).foregroundStyle(A1Brand.coral).textSelection(.enabled) }
+        }.padding(.vertical, 18).overlay(alignment: .top) { Divider() }
+    }
+
+    @ViewBuilder private var stateControl: some View {
+        switch state {
+        case .ready: Label("Ready", systemImage: "checkmark").font(.callout.weight(.semibold))
+        case .installed: Button("Prepare", action: action)
+        case .installing: ProgressView().controlSize(.small).padding(.horizontal, 12)
+        case .notInstalled: Button("Download", action: action).buttonStyle(.borderedProminent).tint(A1Brand.ink)
+        case .failed: Button("Retry", action: action)
+        }
     }
 }
 
-private struct VocabularyView: View {
+private struct PreferencesPage: View {
     @ObservedObject var model: AppModel
-    var body: some View { VStack(alignment: .leading, spacing: 16) { Text("Personal Vocabulary").font(.largeTitle.bold()); Text("Add names, products, technical terms, or acronyms—one per line. They stay local.").foregroundStyle(.secondary); TextEditor(text: $model.vocabularyText).font(.body.monospaced()).padding(10).frame(minHeight: 300).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12)); Button("Save vocabulary", action: model.saveVocabulary).buttonStyle(.borderedProminent).tint(A1Brand.cobalt) } }
-}
+    let refreshPermissions: () -> Void
+    @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+    @State private var accessibility = AXIsProcessTrusted()
+    private var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development"
+    }
 
-private struct HistoryView: View {
-    @ObservedObject var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Local History").font(.largeTitle.bold())
-                Spacer()
-                Toggle("Save", isOn: $model.historyEnabled).toggleStyle(.switch)
-                if !model.history.isEmpty {
-                    Button("Clear", role: .destructive, action: model.clearHistory)
-                }
-            }
-            Text("Transcript text is encrypted with a key stored in your Mac Keychain.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text("When saving is on, A1 also stores the destination app, time, writing style, and word count locally.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let historyError = model.historyError {
-                Label(historyError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            if model.history.isEmpty {
-                ContentUnavailableView(
-                    "No dictations yet",
-                    systemImage: "waveform",
-                    description: Text("Your recent local dictations will appear here."))
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 9) {
-                        ForEach(model.history) { item in
-                            Button { model.copy(item.text) } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(item.text)
-                                        .lineLimit(3)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    HStack {
-                                        Text(item.application)
-                                        Text("•")
-                                        Text(item.profile.capitalized)
-                                        Spacer()
-                                        Text(item.createdAt, style: .relative)
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                }
-                                .padding(12)
-                                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-                            }
-                            .buttonStyle(.plain)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PageTitle("Settings", detail: "A1 stays local and under your control.")
+                SettingSection("Floating control") {
+                    HStack(spacing: 14) {
+                        ForEach(AppModel.OverlayPlacement.allCases) { placement in
+                            Button { model.overlayPlacement = placement } label: {
+                                VStack(spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 6).fill(A1Brand.fill).frame(height: 50)
+                                        .overlay(alignment: placement == .bottom ? .bottom : placement == .left ? .leading : .trailing) {
+                                            Capsule().fill(A1Brand.ink).frame(width: 28, height: 6).padding(6)
+                                        }
+                                    Text(placement.title).font(.caption)
+                                }.padding(8).frame(width: 112)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(model.overlayPlacement == placement ? Color.primary : A1Brand.hairline,
+                                                                                      lineWidth: model.overlayPlacement == placement ? 2 : 1))
+                            }.buttonStyle(.plain)
                         }
                     }
                 }
-            }
+                SettingSection("Browser safety") {
+                    Toggle("Confirm before inserting in browsers", isOn: $model.confirmBrowserInsertions)
+                }
+                SettingSection("History") {
+                    Toggle("Save dictations on this Mac", isOn: $model.historyEnabled)
+                    Text("Encrypted with a key in your Mac Keychain.").font(.caption).foregroundStyle(.secondary)
+                    if !model.history.isEmpty { Button("Clear history", role: .destructive, action: model.clearHistory) }
+                }
+                SettingSection("Permissions") {
+                    PermissionLine(title: "Microphone", allowed: microphone == .authorized) {
+                        model.openPrivacySettings(.microphone)
+                    }
+                    PermissionLine(title: "Accessibility", allowed: accessibility) {
+                        model.openPrivacySettings(.accessibility)
+                    }
+                }
+                SettingSection("About") {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Version \(version)")
+                            Text("GPL-3.0 or later").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Link("Source on GitHub", destination: URL(string: "https://github.com/fispiy/A1-Voice")!)
+                    }
+                }
+            }.frame(maxWidth: 900, alignment: .leading).padding(44)
         }
-        .onAppear { model.loadHistoryIfNeeded() }
+        .onAppear { refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+    }
+
+    private func refresh() {
+        microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+        accessibility = AXIsProcessTrusted(); refreshPermissions()
     }
 }
 
-private struct PrivacyView: View {
-    @ObservedObject var model: AppModel
-    var body: some View { VStack(alignment: .leading, spacing: 18) { Text("Private by architecture").font(.largeTitle.bold()); Label("Models run on your Neural Engine and GPU", systemImage: "cpu"); Label("No account, analytics, ads, or cloud processing", systemImage: "network.slash"); Label("Secure text fields are always ignored", systemImage: "lock.fill"); Label("Audio is deleted immediately after transcription", systemImage: "waveform.badge.minus"); Divider(); PermissionRow(title: "Microphone", detail: "Capture speech") { model.openPrivacySettings(.microphone) }; PermissionRow(title: "Accessibility", detail: "Read selection and insert text") { model.openPrivacySettings(.accessibility) } } }
+private struct SettingSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.content = content }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.system(size: 17, weight: .semibold))
+            content()
+        }.padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) { Divider() }
+    }
 }
 
-private struct PermissionRow: View {
-    let title: String; let detail: String; let action: () -> Void
-    var body: some View { HStack { VStack(alignment: .leading) { Text(title).fontWeight(.medium); Text(detail).font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Open Settings", action: action) }.padding(.vertical, 3) }
+private struct PermissionLine: View {
+    let title: String, allowed: Bool
+    let action: () -> Void
+    var body: some View {
+        HStack {
+            Text(title); Spacer()
+            Label(allowed ? "Allowed" : "Needed", systemImage: allowed ? "checkmark" : "exclamationmark.circle")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Open System Settings", action: action)
+        }
+    }
+}
+
+private struct FirstRunSetup: View {
+    @ObservedObject var model: AppModel
+    let microphone: AVAuthorizationStatus
+    let accessibility: Bool
+    let refresh: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading) {
+                VoiceWave(samples: Array(repeating: 0.45, count: 24), active: true, count: 44).frame(height: 150)
+                Spacer()
+                Text("Your voice.\nYour words.\nFree.")
+                    .font(.system(size: 46, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Spacer()
+                HStack(spacing: 10) { A1Logo(size: 36); Text("A1 Voice").fontWeight(.semibold) }
+                    .foregroundStyle(.white)
+            }.padding(44).frame(width: 410).background(A1Brand.ink)
+
+            VStack(alignment: .leading, spacing: 26) {
+                Text("Set up A1 Voice").font(.system(size: 30, weight: .bold))
+                SetupStep(icon: "arrow.down.to.line", title: "Basic Dictation",
+                          detail: "Download about 600 MB, then dictate offline",
+                          done: model.corePack == .ready) {
+                    model.installCorePack()
+                }
+                SetupStep(icon: "mic", title: "Microphone", detail: "To hear you while you dictate",
+                          done: microphone == .authorized, disabled: model.corePack != .ready) {
+                    if microphone == .notDetermined {
+                        Task { @MainActor in _ = await AVCaptureDevice.requestAccess(for: .audio); refresh() }
+                    } else { model.openPrivacySettings(.microphone) }
+                }
+                SetupStep(icon: "accessibility", title: "Accessibility", detail: "To type into the app you’re using",
+                          done: accessibility, disabled: microphone != .authorized) {
+                    let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+                    _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+                    model.openPrivacySettings(.accessibility); refresh()
+                }
+                Text("Everything runs locally after the voice pack is installed.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(Bundle.main.bundleURL.path).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }.padding(56).frame(maxWidth: 650, alignment: .leading)
+        }
+    }
+}
+
+private struct SetupStep: View {
+    let icon, title, detail: String
+    let done: Bool
+    var disabled = false
+    let action: () -> Void
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: icon).font(.title3).frame(width: 44, height: 44)
+                .background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 17, weight: .semibold))
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if done { Image(systemName: "checkmark").font(.title3.weight(.bold)) }
+            else { Button(title == "Basic Dictation" ? "Download" : "Allow", action: action)
+                    .buttonStyle(.borderedProminent).tint(A1Brand.ink).disabled(disabled) }
+        }.padding(.vertical, 18).overlay(alignment: .top) { Divider() }
+            .opacity(disabled ? 0.5 : 1)
+    }
+}
+
+private struct PageTitle: View {
+    let title, detail: String
+    init(_ title: String, detail: String) { self.title = title; self.detail = detail }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 30, weight: .bold))
+            Text(detail).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct ShortcutKeys: View {
+    let label: String
+    var large = false
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(label.split(separator: " ").map(String.init), id: \.self) { key in
+                Text(key).font(.system(size: large ? 17 : 13, weight: .semibold))
+                    .padding(.horizontal, large ? 15 : 9).frame(height: large ? 52 : 32)
+                    .background(Color(red: 52 / 255, green: 57 / 255, blue: 80 / 255),
+                                in: RoundedRectangle(cornerRadius: large ? 12 : 8))
+            }
+        }
+    }
 }

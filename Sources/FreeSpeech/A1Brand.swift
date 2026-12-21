@@ -2,11 +2,43 @@ import AppKit
 import SwiftUI
 
 enum A1Brand {
-    static let cobalt = Color(red: 0.18, green: 0.32, blue: 0.98)
-    static let coral = Color(red: 1.00, green: 0.38, blue: 0.34)
-    static let ink = Color(red: 0.07, green: 0.08, blue: 0.13)
-    static let violet = Color(red: 0.48, green: 0.28, blue: 0.94)
-    static let hairline = Color.primary.opacity(0.10)
+    static let cobalt = Color(red: 84 / 255, green: 113 / 255, blue: 1)
+    static let coral = Color(red: 1, green: 97 / 255, blue: 87 / 255)
+    static let ink = Color(red: 18 / 255, green: 20 / 255, blue: 31 / 255)
+    static let violet = Color(red: 151 / 255, green: 84 / 255, blue: 240 / 255)
+    static let voiceAtRest = Color(red: 86 / 255, green: 91 / 255, blue: 117 / 255)
+    static let focus = Color(red: 108 / 255, green: 134 / 255, blue: 1)
+    static let hairline = Color.primary.opacity(0.11)
+    static let sidebar = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 14 / 255, green: 16 / 255, blue: 24 / 255, alpha: 1)
+            : NSColor(red: 242 / 255, green: 243 / 255, blue: 247 / 255, alpha: 1)
+    })
+    static let fill = Color.primary.opacity(0.065)
+    static let selected = Color.primary.opacity(0.095)
+    static let voiceGradient = LinearGradient(
+        colors: [cobalt, violet, coral], startPoint: .leading, endPoint: .trailing)
+
+    static func voiceColor(at fraction: Double) -> Color {
+        let value = min(1, max(0, fraction))
+        if value < 0.55 {
+            return interpolate(cobaltRGB, violetRGB, value / 0.55)
+        }
+        return interpolate(violetRGB, coralRGB, (value - 0.55) / 0.45)
+    }
+
+    private static let cobaltRGB = (84.0, 113.0, 255.0)
+    private static let violetRGB = (151.0, 84.0, 240.0)
+    private static let coralRGB = (255.0, 97.0, 87.0)
+
+    private static func interpolate(
+        _ from: (Double, Double, Double), _ to: (Double, Double, Double), _ amount: Double
+    ) -> Color {
+        Color(
+            red: (from.0 + (to.0 - from.0) * amount) / 255,
+            green: (from.1 + (to.1 - from.1) * amount) / 255,
+            blue: (from.2 + (to.2 - from.2) * amount) / 255)
+    }
 
     static func menuBarImage() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
@@ -31,7 +63,7 @@ struct A1Logo: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(LinearGradient(colors: [A1Brand.cobalt, Color.purple, A1Brand.coral], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(LinearGradient(colors: [A1Brand.cobalt, A1Brand.violet, A1Brand.coral], startPoint: .topLeading, endPoint: .bottomTrailing))
             Canvas { context, canvas in
                 var mark = Path()
                 mark.move(to: CGPoint(x: canvas.width * 0.19, y: canvas.height * 0.76))
@@ -47,7 +79,6 @@ struct A1Logo: View {
             .padding(size * 0.08)
         }
         .frame(width: size, height: size)
-        .shadow(color: A1Brand.cobalt.opacity(0.25), radius: size * 0.18, y: size * 0.08)
         .accessibilityLabel("A1 Voice logo")
     }
 }

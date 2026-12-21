@@ -29,6 +29,18 @@
 
 Secure fields and terminal prompts are intentionally blocked. Selection editing requires review before replacement.
 
+## Designed to disappear into your Mac
+
+A1 uses a quiet ink-and-white interface at rest. The voice gradient appears only while you are speaking, and the compact floating control stays close to the application receiving your words.
+
+![A1 Voice home screen with local history and dictation controls](assets/product/home.png)
+
+| Listening | First-time setup |
+| --- | --- |
+| ![A1 Voice listening with a live gradient waveform](assets/product/home-listening.png) | ![A1 Voice local setup for the voice pack and macOS permissions](assets/product/setup.png) |
+
+The interface is native SwiftUI, supports light and dark appearances, respects Reduce Motion, and uses real local application state rather than embedded web views.
+
 ## Benchmarks, in plain English
 
 The completed diagnostic uses **151 public English recordings**. These numbers measure pipeline stages, not the complete key-release-to-text experience.
@@ -74,7 +86,7 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 ## Project status
 
-- **94 automated tests pass** in the 0.2.9 release build; five opt-in live-model tests are skipped by default.
+- **94 automated tests pass** in the 0.3.0 release build; four opt-in live-model tests are skipped by default.
 - The 151-clip diagnostic and checked result files are committed for review.
 - Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 
