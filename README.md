@@ -86,7 +86,7 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 ## Project status
 
-- **94 automated tests pass** in the 0.3.0 release build; four opt-in live-model tests are skipped by default.
+- **94 automated tests pass** in the 0.3.0 release build; five live-model or hardware tests were skipped in release verification.
 - The 151-clip diagnostic and checked result files are committed for review.
 - Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 
