@@ -505,7 +505,8 @@ final class AppModel: ObservableObject {
         cancelDelayedUI()
         pipelineTask?.cancel()
         pipelineTask = nil
-        guard pendingDraft == nil else { fail("Review or discard the pending draft first"); return }
+        // A held insertion is recoverable reference material, not a modal workflow.
+        // Keep it available in Settings while allowing the next dictation to start.
         guard pendingEditReplacement == nil else { fail("Approve or cancel the pending edit first"); return }
         guard pendingInsertionText == nil else { fail("Approve or cancel the pending insertion first"); return }
         guard corePack == .ready else { fail("Install the Core Voice Pack"); return }

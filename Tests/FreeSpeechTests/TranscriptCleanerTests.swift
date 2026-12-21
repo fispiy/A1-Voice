@@ -10,6 +10,15 @@ final class TranscriptCleanerTests: XCTestCase {
         XCTAssertEqual(TranscriptCleaner.clean("  A   short   note  "), "A short note")
     }
 
+    func testCommonProductNamesUseCanonicalSpelling() {
+        XCTAssertEqual(
+            TranscriptCleaner.clean("Chat GPT, please open Git Hub in Mac OS."),
+            "ChatGPT, please open GitHub in macOS.")
+        XCTAssertEqual(
+            TranscriptCleaner.clean("Use Open AI in X code on my i phone."),
+            "Use OpenAI in Xcode on my iPhone.")
+    }
+
     func testNewParagraph() {
         XCTAssertEqual(TranscriptCleaner.clean("First new paragraph Second"), "First\n\nSecond")
     }

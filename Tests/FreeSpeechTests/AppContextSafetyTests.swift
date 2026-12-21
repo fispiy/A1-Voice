@@ -59,6 +59,15 @@ final class AppContextSafetyTests: XCTestCase {
             focusedBundleIdentifier: nil, focusedBundlePath: nil))
     }
 
+    func testWindowlessRendererRequiresGuardedPasteAndMatchingAbsence() {
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsWindowlessRevalidation(
+            allowsGuardedPaste: true, currentWindowIsMissing: true))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsWindowlessRevalidation(
+            allowsGuardedPaste: false, currentWindowIsMissing: true))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsWindowlessRevalidation(
+            allowsGuardedPaste: true, currentWindowIsMissing: false))
+    }
+
     func testCustomShortcutPersistsAndLegacyDefaultMigrates() {
         XCTAssertEqual(HotKeyChoice(rawValue: "optionSpace"), .optionSpace)
         let custom = HotKeyChoice(keyCode: 0, modifiers: 2304, keyName: "A")

@@ -34,6 +34,21 @@ public enum TranscriptCleaner {
         for (pattern, replacement) in replacements {
             text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
         }
+        let canonicalNames: [(String, String)] = [
+            (#"(?i)\bchat\s*gpt\b"#, "ChatGPT"),
+            (#"(?i)\bopen\s*ai\b"#, "OpenAI"),
+            (#"(?i)\bgit\s*hub\b"#, "GitHub"),
+            (#"(?i)\bmac\s*os\b"#, "macOS"),
+            (#"(?i)\bi\s*phone\b"#, "iPhone"),
+            (#"(?i)\bi\s*pad\b"#, "iPad"),
+            (#"(?i)\bx\s*code\b"#, "Xcode"),
+            (#"(?i)\bvs\s*code\b"#, "VS Code"),
+            (#"(?i)\ba\s*1\s+voice\b"#, "A1 Voice")
+        ]
+        for (pattern, replacement) in canonicalNames {
+            text = text.replacingOccurrences(
+                of: pattern, with: replacement, options: .regularExpression)
+        }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

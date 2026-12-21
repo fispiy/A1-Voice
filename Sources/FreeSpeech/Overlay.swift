@@ -155,9 +155,18 @@ struct VoiceCapsule: View {
 
     @ViewBuilder private var compactCapsule: some View {
         if case .error(let message) = model.state {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "exclamationmark.circle")
-                ScrollView { Text(message).frame(maxWidth: .infinity, alignment: .leading) }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "exclamationmark.circle")
+                    ScrollView { Text(message).frame(maxWidth: .infinity, alignment: .leading) }
+                }
+                if model.pendingDraft != nil {
+                    HStack {
+                        Spacer()
+                        Button("Discard draft", role: .destructive, action: model.discardPendingDraft)
+                        Button("Copy draft", action: model.copyPendingDraft)
+                    }
+                }
             }
             .padding(16)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))

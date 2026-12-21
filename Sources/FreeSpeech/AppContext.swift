@@ -143,16 +143,21 @@ final class AppContextService {
         guard role == original.role else {
             return .held("The destination control type changed")
         }
-        guard let originalWindow = original.windowElement,
-              let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement),
-              CFEqual(originalWindow, currentWindow) else {
+        let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement)
+        if let originalWindow = original.windowElement {
+            guard let currentWindow, CFEqual(originalWindow, currentWindow) else {
+                return .held("The destination window is unavailable or changed")
+            }
+            if original.windowTitle != Self.stringAttribute(kAXTitleAttribute, from: currentWindow) {
+                return .held("The destination view changed")
+            }
+            if original.documentIdentifier != Self.stringAttribute(kAXDocumentAttribute, from: currentWindow) {
+                return .held("The destination document changed")
+            }
+        } else if !DestinationCapabilityClassifier.allowsWindowlessRevalidation(
+            allowsGuardedPaste: original.allowsGuardedPaste,
+            currentWindowIsMissing: currentWindow == nil) {
             return .held("The destination window is unavailable or changed")
-        }
-        if original.windowTitle != Self.stringAttribute(kAXTitleAttribute, from: currentWindow) {
-            return .held("The destination view changed")
-        }
-        if original.documentIdentifier != Self.stringAttribute(kAXDocumentAttribute, from: currentWindow) {
-            return .held("The destination document changed")
         }
         if let identifier = original.elementIdentifier,
            identifier != Self.stringAttribute(kAXIdentifierAttribute, from: currentElement) {
@@ -386,6 +391,15 @@ enum DestinationCapabilityClassifier {
         }
         let editableRoles = ["textfield", "textarea", "searchfield", "combobox", "webarea", "group", "statictext"]
         return editableRoles.contains(where: accessibilityRole.contains)
+    }
+
+    /// Chromium renderer controls can omit AXWindow even while their stable element,
+    /// renderer PID, frontmost application, role, and identifier remain verifiable.
+    /// Permit only the already-narrow guarded-paste path when both captures omit it.
+    static func allowsWindowlessRevalidation(
+        allowsGuardedPaste: Bool, currentWindowIsMissing: Bool
+    ) -> Bool {
+        allowsGuardedPaste && currentWindowIsMissing
     }
 }
 
