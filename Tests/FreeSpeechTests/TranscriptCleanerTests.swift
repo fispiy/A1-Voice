@@ -1,0 +1,41 @@
+import XCTest
+@testable import A1Voice
+
+final class TranscriptCleanerTests: XCTestCase {
+    func testSpokenPunctuation() {
+        XCTAssertEqual(TranscriptCleaner.clean("Hello comma world period"), "Hello, world.")
+    }
+
+    func testWhitespace() {
+        XCTAssertEqual(TranscriptCleaner.clean("  A   short   note  "), "A short note")
+    }
+
+    func testNewParagraph() {
+        XCTAssertEqual(TranscriptCleaner.clean("First new paragraph Second"), "First\n\nSecond")
+    }
+
+    func testSafeguardPreservesNumbers() {
+        let raw = "Send 42 units to dock 7"
+        let candidate = "Send forty-two units to dock seven."
+        XCTAssertEqual(TranscriptCleaner.safeguard(raw: raw, candidate: candidate), TranscriptCleaner.clean(raw))
+    }
+
+    func testSafeguardAcceptsConservativeCleanup() {
+        let raw = "hello comma world period"
+        let candidate = "Hello, world."
+        XCTAssertEqual(TranscriptCleaner.safeguard(raw: raw, candidate: candidate), candidate)
+    }
+
+    func testSafeguardRejectsWildExpansion() {
+        let raw = "Short note"
+        let candidate = String(repeating: "unrelated ", count: 30)
+        XCTAssertEqual(TranscriptCleaner.safeguard(raw: raw, candidate: candidate), TranscriptCleaner.clean(raw))
+    }
+
+    func testApplicationProfiles() {
+        XCTAssertEqual(WritingProfile.suggested(appName: "Mail", bundle: "com.apple.mail"), .email)
+        XCTAssertEqual(WritingProfile.suggested(appName: "Xcode", bundle: "com.apple.dt.Xcode"), .code)
+        XCTAssertEqual(WritingProfile.suggested(appName: "Slack", bundle: "com.tinyspeck.slackmacgap"), .message)
+        XCTAssertEqual(WritingProfile.suggested(appName: "Preview", bundle: "com.apple.Preview"), .general)
+    }
+}

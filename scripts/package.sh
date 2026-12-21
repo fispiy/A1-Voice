@@ -1,0 +1,40 @@
+#!/bin/zsh
+set -euo pipefail
+
+ROOT_DIR="${0:A:h:h}"
+OUTPUT_DIR="$ROOT_DIR/outputs"
+APP_DIR="$OUTPUT_DIR/A1 Voice.app"
+DMG_PATH="$OUTPUT_DIR/A1-Voice.dmg"
+
+cd "$ROOT_DIR"
+CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.build/clang-cache" \
+SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.build/swiftpm-cache" \
+swift build -c release --disable-sandbox
+
+if [[ ! -f "$ROOT_DIR/Resources/mlx.metallib" ]]; then
+  "$ROOT_DIR/scripts/build-metal.sh"
+fi
+"$ROOT_DIR/scripts/stage-metal.sh" release
+
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+cp ".build/release/A1Voice" "$APP_DIR/Contents/MacOS/A1Voice"
+cp "Resources/mlx.metallib" "$APP_DIR/Contents/MacOS/mlx.metallib"
+cp "Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+cp "Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+cp "README.md" "$OUTPUT_DIR/README.md"
+cp "RESEARCH.md" "$OUTPUT_DIR/A1-Research.md"
+cp "LICENSE" "$OUTPUT_DIR/LICENSE"
+cp "PRIVACY.md" "$OUTPUT_DIR/PRIVACY.md"
+cp "THIRD_PARTY_NOTICES.md" "$OUTPUT_DIR/THIRD_PARTY_NOTICES.md"
+cp "Resources/A1-logo.svg" "$OUTPUT_DIR/A1-logo.svg"
+
+codesign --force --deep --sign - "$APP_DIR"
+codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+
+if [[ -e "$DMG_PATH" ]]; then
+  rm "$DMG_PATH"
+fi
+hdiutil create -volname "A1 Voice" -srcfolder "$APP_DIR" -ov -format UDZO "$DMG_PATH"
+
+echo "$APP_DIR"
+echo "$DMG_PATH"
