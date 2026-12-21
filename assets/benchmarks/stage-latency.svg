@@ -1,23 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680" role="img" aria-labelledby="title desc">
-<title id="title">Measured stage latency</title>
-<desc id="desc">Milliseconds per clip on this Mac; warm 151-clip run</desc>
-<rect width="100%" height="100%" rx="28" fill="#F8FAFF"/>
-<text x="72" y="82" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="38" font-weight="700" fill="#12213A">Measured stage latency</text>
-<text x="72" y="119" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" fill="#63708A">Milliseconds per clip on this Mac; warm 151-clip run</text>
-<text x="366" y="208" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#12213A">Parakeet ASR median</text>
-<rect x="390" y="180" width="710" height="34" rx="17" fill="#DCE2EE" opacity=".65"/>
-<rect x="390" y="180" width="35.7" height="34" rx="17" fill="#2E52FA"/>
-<text x="1118" y="207" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">151.0 ms</text>
-<text x="366" y="298" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#12213A">Parakeet ASR p95</text>
-<rect x="390" y="270" width="710" height="34" rx="17" fill="#DCE2EE" opacity=".65"/>
-<rect x="390" y="270" width="98.9" height="34" rx="17" fill="#8B45E7"/>
-<text x="1118" y="297" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">418.0 ms</text>
-<text x="366" y="388" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#12213A">Vedu median</text>
-<rect x="390" y="360" width="710" height="34" rx="17" fill="#DCE2EE" opacity=".65"/>
-<rect x="390" y="360" width="99.4" height="34" rx="17" fill="#FF6157"/>
-<text x="1118" y="387" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">420.0 ms</text>
-<text x="366" y="478" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="400" fill="#12213A">Vedu p95</text>
-<rect x="390" y="450" width="710" height="34" rx="17" fill="#DCE2EE" opacity=".65"/>
-<rect x="390" y="450" width="637.3" height="34" rx="17" fill="#12213A"/>
-<text x="1118" y="477" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">2693.0 ms</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 535" width="1080" height="535" font-family="Inter, sans-serif">
+<title>Cleanup has the longest waits</title><desc>Warm run  ·  151 clips  ·  Each stage timed separately  ·  Shorter is faster</desc>
+<rect x="0" y="0" width="1080.000" height="535" rx="0" fill="#f7f9fc"/>
+<text x="42" y="50" font-size="21" font-weight="700" fill="#264fe0" text-anchor="start">A1 VOICE     /     LATENCY</text>
+<text x="42" y="108" font-size="42" font-weight="700" fill="#101c31" text-anchor="start">Cleanup has the longest waits</text>
+<text x="42" y="151" font-size="24" font-weight="450" fill="#495c73" text-anchor="start">Warm run  ·  151 clips  ·  Each stage timed separately  ·  Shorter is faster</text>
+<rect x="42" y="179" width="996.000" height="2" rx="0" fill="#dae2ee"/>
+<text x="42" y="241" font-size="26" font-weight="600" fill="#101c31" text-anchor="start">Speech · median</text>
+<rect x="402" y="220" width="458.000" height="21" rx="4" fill="#e8eef8"/>
+<rect x="402" y="220" width="25.681" height="21" rx="4" fill="#264fe0"/>
+<text x="1038" y="241" font-size="28" font-weight="650" fill="#101c31" text-anchor="end">151 ms</text>
+<text x="42" y="306" font-size="26" font-weight="600" fill="#101c31" text-anchor="start">Speech · 95th percentile</text>
+<rect x="402" y="285" width="458.000" height="21" rx="4" fill="#e8eef8"/>
+<rect x="402" y="285" width="71.089" height="21" rx="4" fill="#264fe0"/>
+<text x="1038" y="306" font-size="28" font-weight="650" fill="#101c31" text-anchor="end">418 ms</text>
+<text x="42" y="371" font-size="26" font-weight="600" fill="#101c31" text-anchor="start">Cleanup · median</text>
+<rect x="402" y="350" width="458.000" height="21" rx="4" fill="#e8eef8"/>
+<rect x="402" y="350" width="71.430" height="21" rx="4" fill="#7250ba"/>
+<text x="1038" y="371" font-size="28" font-weight="650" fill="#101c31" text-anchor="end">420 ms</text>
+<text x="42" y="436" font-size="26" font-weight="600" fill="#101c31" text-anchor="start">Cleanup · 95th percentile</text>
+<rect x="402" y="415" width="458.000" height="21" rx="4" fill="#e8eef8"/>
+<rect x="402" y="415" width="458.000" height="21" rx="4" fill="#7250ba"/>
+<text x="1038" y="436" font-size="28" font-weight="650" fill="#101c31" text-anchor="end">2,693 ms</text>
+<text x="42" y="499" font-size="23" font-weight="450" fill="#495c73" text-anchor="start">These times exclude recording, checking the destination and inserting text.</text>
 </svg>

@@ -1,15 +1,25 @@
 {
-  "as_of": "2026-12-20",
+  "as_of": "2026-12-21",
   "benchmarks": [
     {
-      "name": "Voice Arena Dictation Bench (full private set)",
+      "name": "Voice Arena Dictation Bench (overall)",
       "clips": 757,
       "source": "https://voicearena.com/dictation-bench",
       "results": [
-        { "system": "Wispr Flow (Canto-2)", "zero_edit_rate": 0.83487, "amend": 0.00313 },
-        { "system": "Willow Voice", "zero_edit_rate": 0.76750, "amend": 0.00647 }
+        {
+          "system": "Wispr Flow (Canto-2)",
+          "zero_edit_rate": 0.83487,
+          "amend": 0.00313
+        },
+        {
+          "system": "Willow Voice",
+          "zero_edit_rate": 0.7675,
+          "amend": 0.00647
+        }
       ],
-      "notes": "Official leaderboard. A1 cannot claim a directly comparable score until Voice Arena evaluates it on the same private set."
+      "notes": "US English, majority of five judges. A1 has no comparable score. The second entry is a historical secondary snapshot and is excluded from the figures.",
+      "public_clips": 150,
+      "private_clips": 607
     },
     {
       "name": "Voice Arena Dictation Dataset (public set)",
@@ -18,8 +28,14 @@
       "license": "CC-BY-NC-4.0",
       "secondary_source": "https://www.speakmac.app/blog/on-device-mac-dictation-voice-arena-benchmark",
       "results": [
-        { "system": "Wispr Flow", "zero_edit_rate": 0.808 },
-        { "system": "Willow Voice", "zero_edit_rate": 0.775 }
+        {
+          "system": "Wispr Flow",
+          "zero_edit_rate": 0.808
+        },
+        {
+          "system": "Willow Voice",
+          "zero_edit_rate": 0.775
+        }
       ],
       "notes": "Public-set figures reported by Speakmac from Voice Arena's public table. Re-run current competitor versions before making launch claims."
     }

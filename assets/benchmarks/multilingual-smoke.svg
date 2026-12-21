@@ -1,23 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
-<title id="title">Synthetic multilingual smoke test</title>
-<desc id="desc">22 installed macOS voices · wiring and script evidence, not native-speaker accuracy</desc>
-<rect width="100%" height="100%" rx="28" fill="#F8FAFF"/>
-<text x="72" y="82" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="38" font-weight="700" fill="#12213A">Synthetic multilingual smoke test</text>
-<text x="72" y="119" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" fill="#63708A">22 installed macOS voices · wiring and script evidence, not native-speaker accuracy</text>
-<rect x="72" y="170" width="324" height="150" rx="22" fill="#FFFFFF"/>
-<text x="96" y="213" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="17" font-weight="600" fill="#63708A">Manual hint exact</text>
-<text x="96" y="275" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="44" font-weight="700" fill="#2E52FA">13/22</text>
-<rect x="426" y="170" width="324" height="150" rx="22" fill="#FFFFFF"/>
-<text x="450" y="213" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="17" font-weight="600" fill="#63708A">Automatic exact</text>
-<text x="450" y="275" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="44" font-weight="700" fill="#8B45E7">13/22</text>
-<rect x="780" y="170" width="324" height="150" rx="22" fill="#FFFFFF"/>
-<text x="804" y="213" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="17" font-weight="600" fill="#63708A">Text language ID</text>
-<text x="804" y="275" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="44" font-weight="700" fill="#1B9A6C">19/22</text>
-<text x="72" y="390" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">Exact automatic transcripts</text>
-<text x="72" y="428" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="600" fill="#1B9A6C">cs · da · en · fi · fr · de · hu · it · pl · pt · ro · sk · es</text>
-<text x="72" y="490" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">Automatic transcripts with literal character edits</text>
-<text x="72" y="528" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="600" fill="#FF6157">bg (3) · hr (3) · nl (1) · el (1) · lt (6) · sl (9) · sv (3) · ru (1) · uk (10)</text>
-<text x="72" y="590" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#12213A">Post-ASR text language-ID misses</text>
-<text x="72" y="628" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="600" fill="#8B45E7">lt→sk · sl→ro · uk→ru</text>
-<text x="72" y="699" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="16" font-weight="400" fill="#63708A">Estonian, Latvian and Maltese were not exercised because matching macOS voices were unavailable.</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 470" width="1080" height="470" font-family="Inter, sans-serif">
+<title>22 languages tested with synthetic speech</title><desc>One sentence per macOS voice. Human speakers and accents still need testing.</desc>
+<rect x="0" y="0" width="1080.000" height="470" rx="0" fill="#f7f9fc"/>
+<text x="42" y="50" font-size="21" font-weight="700" fill="#264fe0" text-anchor="start">A1 VOICE     /     LANGUAGE CHECK</text>
+<text x="42" y="108" font-size="42" font-weight="700" fill="#101c31" text-anchor="start">22 languages tested with synthetic speech</text>
+<text x="42" y="151" font-size="24" font-weight="450" fill="#495c73" text-anchor="start">One sentence per macOS voice. Human speakers and accents still need testing.</text>
+<rect x="42" y="179" width="996.000" height="2" rx="0" fill="#dae2ee"/>
+<text x="42" y="242" font-size="26" font-weight="600" fill="#101c31" text-anchor="start">Manual · exact text</text>
+<rect x="402" y="221" width="458.000" height="21" rx="4" fill="#e8eef8"/>
+<rect x="402" y="221" width="270.636" height="21" rx="4" fill="#264fe0"/>
+<text x="1038" y="242" font-size="28" font-weight="650" fill="#101c31" text-anchor="end">13 / 22</text>
+<text x="42" y="312" font-size="26" font-weight="600" fill="#101c31" text-anchor="start">Auto · exact text</text>
+<rect x="402" y="291" width="458.000" height="21" rx="4" fill="#e8eef8"/>
+<rect x="402" y="291" width="270.636" height="21" rx="4" fill="#264fe0"/>
+<text x="1038" y="312" font-size="28" font-weight="650" fill="#101c31" text-anchor="end">13 / 22</text>
+<text x="42" y="382" font-size="26" font-weight="600" fill="#101c31" text-anchor="start">Auto · language ID</text>
+<rect x="402" y="361" width="458.000" height="21" rx="4" fill="#e8eef8"/>
+<rect x="402" y="361" width="395.545" height="21" rx="4" fill="#264fe0"/>
+<text x="1038" y="382" font-size="28" font-weight="650" fill="#101c31" text-anchor="end">19 / 22</text>
+<text x="42" y="435" font-size="23" font-weight="450" fill="#495c73" text-anchor="start">Language ID checks whether A1 recognized the language of the transcript.</text>
 </svg>

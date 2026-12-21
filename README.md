@@ -1,101 +1,94 @@
-<p align="center"><img src="Resources/A1-logo.svg" width="112" alt="A1 Voice logo"></p>
+# A1 Voice
 
-<h1 align="center">A1 Voice</h1>
+![A1 Voice — offline dictation for Apple silicon Macs](assets/benchmarks/a1-voice.png)
 
-<p align="center"><strong>Your words. Your Mac.</strong><br>A free, open-source dictation and voice-editing app with entirely local inference.</p>
+Press **Option + Space**, speak, then press it again. A1 transcribes on your Mac and checks the destination before inserting text. If the field changes, you can recover the draft. No account, subscription or word limit.
 
-<p align="center">
-  <a href="LICENSE"><img alt="GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-2e52fa"></a>
-  <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-12213a">
-  <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-8b45e7">
-  <img alt="local inference" src="https://img.shields.io/badge/inference-local-1b9a6c">
-</p>
+**Developer alpha** · Apple silicon · macOS 15 or later · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
 
-A1 records from a global shortcut, transcribes with Parakeet/Core ML, optionally cleans English speech with a guarded local model, and inserts only after revalidating the destination. There is no account, subscription, telemetry, advertising or inference API.
+## How A1 compares
 
-> Developer alpha. The architecture is working and extensively regression-tested; native-speaker multilingual validation and broader real-application field coverage are still in progress.
+![Mac desktop comparison. A1 is free and works offline once set up. Wispr Flow has a weekly free limit and needs internet. Willow includes unlimited Mini and offers offline dictation with Pro. Each competitor’s individual Pro plan costs $12 monthly with annual billing.](assets/benchmarks/cost-comparison.png)
 
-## The experience
+A1 requires a local build and a one-time model download. Wispr Flow and Willow have free tiers. Willow’s free desktop plan switches to Mini once you use up your weekly allocation of Pro words. Offline mode on Mac requires a model download and a qualifying plan.
 
-- Dictate from a customizable global shortcut with toggle or hold-to-talk behavior.
-- See an edge-mounted voice capsule, live audio level and clear processing state.
-- Transcribe 25 European languages with automatic or manual language selection.
-- Preserve non-English and uncertain transcripts without English-only rewriting.
-- Edit selected prose or code by voice through an original/replacement review panel.
-- Revalidate app, process, window, control, range, surrounding context and write result.
-- Require explicit destination confirmation in browsers, where a reused field can hide a tab or conversation switch.
-- Recover the complete draft when insertion or cleanup cannot be proven safe.
-- Keep optional history encrypted locally with an AES-GCM key in Keychain.
+Checked December 21, 2026 · [Flow plans](https://wisprflow.ai/pricing) · [Flow connectivity](https://docs.wisprflow.ai/articles/4048537120-what-to-expect-from-flow-accuracy-and-known-limitations) · [Willow plans](https://willowvoice.com/pricing) · [Willow offline access](https://help.willowvoice.com/en/articles/12854184-willow-pricing-plans-overview)
 
-## Install from source
+### How accurate is it?
 
-Requirements: Apple-silicon Mac, macOS 15+, Xcode command-line tools and several gigabytes for optional model packs.
+On **151 public English clips**, raw speech recognition had a **20.31% word error rate**. Running cleanup on every clip reduced it to **19.97%**. Replaying A1’s selective cleanup rule gave an estimated **20.14%** with 25 cleanup calls. A new test set is needed to confirm the tradeoff.
+
+![A1 word error rates and cleanup call counts for raw speech, selective cleanup and full cleanup](assets/benchmarks/pipeline-quality.png)
+
+<details>
+<summary>Wispr Flow and Willow on the Voice Arena leaderboard</summary>
+
+[Voice Arena](https://voicearena.com/dictation-bench) reports how often a majority of five AI judges considered a draft usable without edits. On the 757-clip benchmark, Wispr Flow (Canto-2) scored 83.49% and Willow Voice 76.75%. A1 has no equivalent result. A literal word error rate cannot establish which app people would edit less.
+
+![Voice Arena judged Zero Edit Rate on 150 public and 607 private clips. No comparable score for A1.](assets/benchmarks/external-benchmark-context.png)
+
+</details>
+
+<details>
+<summary>Where cleanup helped and how long it took</summary>
+
+Full cleanup lowered character edit counts on 8 clips, raised them on 3 and left the count unchanged on 140. Median speech recognition took 151 ms. Median cleanup took 420 ms, reaching 2,693 ms at the 95th percentile. These are separate warm stage timings. The delay from releasing the key to seeing the text still needs measurement.
+
+![Effect of full cleanup on 151 clips. The selective rule would skip 126 calls.](assets/benchmarks/cleanup-impact.png)
+
+![Median and 95th percentile stage timings. Recognition took 151 and 418 ms. Cleanup took 420 and 2,693 ms.](assets/benchmarks/stage-latency.png)
+
+[Full report](docs/BENCHMARK-REPORT-2026-12-20.md) · [Results](benchmarks/results/a1-151-pipeline-summary.json) · [Protocol](benchmarks/README.md)
+
+</details>
+
+## Build from source
+
+Use an Apple silicon Mac with macOS 15+, Xcode with Swift 6.2 and Git. Allow space for build files and voice packs. Rebuilding the bundled Metal library requires the Metal toolchain.
 
 ```sh
-git clone git@github.com:fispiy/A1-Voice.git
+git clone https://github.com/fispiy/A1-Voice.git
 cd A1-Voice
 make test
 make package
 open "outputs/A1 Voice.app"
 ```
 
-Grant Microphone and Accessibility permissions. Install the Core Voice Pack from Settings once. Explicit install actions may download pinned open model files; later app launches reload installed packs in offline-only mode.
+1. Open A1 Voice from the menu bar. Install **Basic Dictation** (about 600 MB) and grant Microphone and Accessibility access.
+2. Click in a blank TextEdit document. Press **Option + Space**, say “Let’s meet at three,” then press the shortcut again. With hold-to-talk enabled, release to finish.
+3. Review before inserting in a browser. To edit selected text, install the optional Creator Pack, select text and press **Control + Option + Space**. Review the replacement before applying it.
 
-Default shortcuts are Option–Space for dictation and Control–Option–Space for selected-text editing. Both can be changed in Settings.
+Shortcuts are configurable. History is optional and stored locally with encryption. Secure fields and terminals are blocked.
 
-## Measured pipeline
+## Languages and models
 
-The completed public diagnostic contains all 151 downloadable Voice Arena clips. It is not the official private leaderboard and uses literal exact/CER/WER scoring, not judged Zero Edit Rate.
+Choose automatic recognition or a manual hint for [25 languages](docs/MULTILINGUAL.md). English cleanup applies to manual English or confidently detected English. For other languages, A1 keeps the transcript in the spoken language.
 
-![Pipeline word error rate](assets/benchmarks/pipeline-quality.svg)
-
-![Cleanup outcome analysis](assets/benchmarks/cleanup-impact.svg)
-
-Raw Parakeet measured 20.31% WER; Vedu on every clip measured 19.97%; the shipped evidence-gated route measured 20.14% while bypassing Vedu on 126 of 151 clips. Full Vedu improved 8 clips, damaged 3 and left 140 unchanged by character-edit distance. See the [full diagnostic report](docs/BENCHMARK-REPORT-2026-12-20.md), [machine-readable summary](benchmarks/results/a1-151-pipeline-summary.json) and [benchmark protocol](benchmarks/README.md).
-
-![Measured stage latency](assets/benchmarks/stage-latency.svg)
-
-## Competitor evidence boundary
-
-Wispr Flow and Willow publish or appear in judged benchmark results that are methodologically different from A1's literal metrics. A1 does not subtract or rank unlike measurements. A valid parity claim requires current competitor builds on the same clips and audio path, blind scoring and speaker-clustered intervals.
-
-![External benchmark context](assets/benchmarks/external-benchmark-context.svg)
-
-Both products currently offer free tiers and paid plans; A1 itself has no recurring fee.
-
-![Recurring individual cost](assets/benchmarks/cost-comparison.svg)
-
-Pricing snapshot and primary links are stored in [`benchmarks/config/presentation.json`](benchmarks/config/presentation.json). Confirm current vendor pricing before making a purchasing decision.
-
-## Models and languages
-
-| Task | Default | Runtime | License |
+| Task | Model | Runtime | Model license |
 | --- | --- | --- | --- |
-| Speech recognition | NVIDIA Parakeet TDT v3 | FluidAudio / Core ML | CC-BY-4.0 |
-| English transcript cleanup | Vedu Scribe 0.8B | MLX Swift | Apache-2.0 |
-| Selected-text editing | Qwen 3.5 2B 4-bit | MLX Swift | Apache-2.0 family |
+| Speech recognition | Parakeet TDT v3 | FluidAudio / Core ML | CC-BY-4.0 |
+| Optional English cleanup | Vedu Scribe 0.8B | MLX Swift | Apache-2.0 |
+| Optional selection editing | Qwen 3.5 2B 4-bit | MLX Swift | Apache-2.0 family |
 
-Phase 1 multilingual transcription is implemented for Parakeet's documented 25 languages. Global coverage through an optional Whisper large-v3-turbo pack and multilingual cleanup are researched, not silently bundled. See [multilingual architecture and roadmap](docs/MULTILINGUAL.md).
+<details>
+<summary>What has been tested across languages?</summary>
 
-![Synthetic multilingual smoke test](assets/benchmarks/multilingual-smoke.svg)
+One synthetic sentence each in 22 languages yielded 13 exact matches in each mode and 19 correct automatic text-language identifications. Estonian, Latvian and Maltese were untested. Native-speaker validation is pending.
 
-The first wiring smoke run used 22 installed macOS synthetic voices: 13/22 automatic transcripts were literal exact matches and post-ASR text language identification matched 19/22. It also exposed an automatic Greek `<unk>` decoder token; A1 now retries once with the detected script hint and refuses any remaining decoder control token. Synthetic voices are not native-speaker evidence.
+![Synthetic language test, 13 of 22 exact in manual mode, 13 of 22 automatic, 19 of 22 language IDs correct](assets/benchmarks/multilingual-smoke.png)
 
-## Build, test and benchmark
+</details>
+
+## Development
 
 ```sh
-make build       # debug build
-make test        # 84 tests; live model tests are opt-in
-make verify      # tests, release build, resources and privacy scan
-make benchmark   # download licensed diagnostic data and create an immutable run
-make multilingual-smoke # reproducible local synthetic wiring check
-make charts      # regenerate checked SVG figures from checked result JSON
+make verify             # tests, release build, resources and privacy scan (requires rg)
+make benchmark          # a new licensed diagnostic run under work/benchmarks
+make multilingual-smoke # local synthetic voice check
+python3 benchmarks/scripts/check-publication.py
+make charts             # checked snapshots; Python 3, Inkscape, ImageMagick, fontconfig and Inter
 ```
 
-The evaluator preserves raw ASR, deterministic output, Vedu candidate/final output, decision, language and separate stage timing. It rejects duplicate IDs and refuses to overwrite a run.
+Benchmark runs are separate from published snapshots. Review new results, update the inputs and captions together, then regenerate the figures.
 
-## Privacy and legal boundary
-
-Audio and inference stay on the Mac after explicit pack installation. Secure fields and terminals are refused. A1 does not send email or execute dictated code; it writes text into a verified destination. Read [privacy](PRIVACY.md), [research and legal notes](RESEARCH.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [source/reproducibility](SOURCE.md).
-
-Application code is GPL-3.0-or-later. Model and dataset licenses remain their own. Contributions should preserve local inference, test assertions and evidence labels.
+[Source and reproducibility](SOURCE.md) · [Research](RESEARCH.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [GPL-3.0-or-later](LICENSE). Models and datasets retain their own licenses.

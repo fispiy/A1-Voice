@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-20",
+  "as_of": "2026-12-21",
   "monthly_usd": {
     "A1 Voice": 0,
     "Wispr Flow Pro (annual equivalent)": 12,
@@ -7,6 +7,28 @@
   },
   "sources": {
     "Wispr Flow": "https://wisprflow.ai/pricing",
-    "Willow": "https://willowvoice.com/pricing"
-  }
+    "Willow": "https://willowvoice.com/pricing",
+    "wispr_online": "https://docs.wisprflow.ai/articles/4048537120-what-to-expect-from-flow-accuracy-and-known-limitations",
+    "willow_offline": "https://help.willowvoice.com/en/articles/12854184-willow-pricing-plans-overview"
+  },
+  "products": [
+    {
+      "name": "A1 Voice",
+      "free": "Uncapped",
+      "offline": "After setup",
+      "price_key": "A1 Voice"
+    },
+    {
+      "name": "Wispr Flow",
+      "free": "Weekly cap",
+      "offline": "No",
+      "price_key": "Wispr Flow Pro (annual equivalent)"
+    },
+    {
+      "name": "Willow",
+      "free": "Mini unlimited",
+      "offline": "Pro pack",
+      "price_key": "Willow Pro (annual equivalent)"
+    }
+  ]
 }

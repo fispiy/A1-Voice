@@ -13,6 +13,7 @@ python3 -m venv "$ENV_DIR"
 "$ENV_DIR/bin/python" scripts/prepare-voice-arena.py
 
 swift build --product a1-eval --disable-sandbox
+swift build --product a1-bench --disable-sandbox
 cp Resources/mlx.metallib .build/debug/mlx.metallib
 mkdir -p "$RESULT_DIR"
 swift run --skip-build a1-eval \
