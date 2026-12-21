@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="720" viewBox="0 0 2160 720" role="img" aria-labelledby="title desc">
+  <title id="title">A1 Voice</title>
+  <desc id="desc">The A1 Voice logo with the motto Your voice. Your words. Free.</desc>
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#2e52fa"/>
+      <stop offset=".55" stop-color="#8b45e7"/>
+      <stop offset="1" stop-color="#ff6157"/>
+    </linearGradient>
+  </defs>
+  <rect width="2160" height="720" rx="56" fill="#0b0d15"/>
+  <g transform="translate(416 170)">
+    <rect width="380" height="380" rx="105" fill="url(#brand)"/>
+    <g fill="none" stroke="#fff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0) scale(.7421875)">
+      <path d="M100 386 213 105l100 239M137 291h151"/>
+      <path d="m345 178 45-50v258"/>
+    </g>
+  </g>
+  <g fill="#f8f9ff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif">
+    <text x="900" y="324" font-size="116" font-weight="700" letter-spacing="-3">A1 Voice</text>
+    <text x="904" y="415" fill="#b9bed0" font-size="45" font-weight="500" letter-spacing="-.4">Your voice. Your words. Free.</text>
+  </g>
+</svg>

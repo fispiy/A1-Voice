@@ -1,50 +1,65 @@
 # A1 Voice
 
-![A1 Voice — offline dictation for Apple silicon Macs](assets/benchmarks/a1-voice.png)
+![A1 Voice — Your voice. Your words. Free.](assets/a1-hero.png)
 
-Press **Option + Space**, speak, then press it again. A1 transcribes on your Mac and checks the destination before inserting text. If the field changes, you can recover the draft. No account, subscription or word limit.
+**Free, open-source, local dictation for Apple silicon Macs.** Hold a shortcut, speak, release, and A1 inserts the words into the app you are using. No account, subscription, telemetry, cloud transcription, or word limit.
 
-**Developer alpha** · Apple silicon · macOS 15 or later · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
+[Download for macOS](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg) · [One-minute install guide](docs/INSTALL.md) · [Benchmarks](BENCHMARKS.md) · [Privacy](PRIVACY.md)
 
-## How A1 compares
+> **Developer alpha:** A1 is useful today, but it is not yet notarized and its live end-to-end reliability has not met the project's 1.0 gates. macOS 15+ and Apple silicon are required.
 
-![Mac desktop comparison. A1 is free and works offline once set up. Wispr Flow has a weekly free limit and needs internet. Willow includes unlimited Mini and offers offline dictation with Pro. Each competitor’s individual Pro plan costs $12 monthly with annual billing.](assets/benchmarks/cost-comparison.png)
+## Install in about a minute
 
-A1 requires a local build and a one-time model download. Wispr Flow and Willow have free tiers. Willow’s free desktop plan switches to Mini once you use up your weekly allocation of Pro words. Offline mode on Mac requires a model download and a qualifying plan.
+1. Download and open [A1-Voice.dmg](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg).
+2. Drag **A1 Voice** onto the **Applications** folder in the installer window.
+3. Eject the installer. In Finder → Applications, Control-click **A1 Voice**, choose **Open**, then confirm **Open**. This one-time step is needed because the community build is not yet Apple-notarized.
+4. Install **Basic Dictation** in A1 and allow Microphone and Accessibility access.
+5. Click a text field, hold **Option + Space**, speak, then release.
 
-Checked December 21, 2026 · [Flow plans](https://wisprflow.ai/pricing) · [Flow connectivity](https://docs.wisprflow.ai/articles/4048537120-what-to-expect-from-flow-accuracy-and-known-limitations) · [Willow plans](https://willowvoice.com/pricing) · [Willow offline access](https://help.willowvoice.com/en/articles/12854184-willow-pricing-plans-overview)
+[Detailed installation and troubleshooting](docs/INSTALL.md). Never disable Gatekeeper to install A1.
 
-### How accurate is it?
+## Made for everyday dictation
 
-On **151 public English clips**, raw speech recognition had a **20.31% word error rate**. Running cleanup on every clip reduced it to **19.97%**. Replaying A1’s selective cleanup rule gave an estimated **20.14%** with 25 cleanup calls. A new test set is needed to confirm the tradeoff.
+- **Fast hold-to-talk:** release the key to transcribe and insert; toggle mode is optional.
+- **Works across Mac apps:** native, browser, and Electron text fields use guarded insertion with clipboard recovery.
+- **AirPods-friendly:** automatic input keeps music in your AirPods while preferring the Mac microphone to avoid Bluetooth call-quality audio.
+- **Your shortcuts:** record the key combination you want in Settings.
+- **25 spoken languages:** choose a language or let Parakeet detect it. Non-English speech is never silently translated.
+- **Private by design:** models and optional encrypted history stay on your Mac.
 
-![A1 word error rates and cleanup call counts for raw speech, selective cleanup and full cleanup](assets/benchmarks/pipeline-quality.png)
+Secure fields and terminal prompts are intentionally blocked. Selection editing requires review before replacement.
 
-<details>
-<summary>Wispr Flow and Willow on the Voice Arena leaderboard</summary>
+## Benchmarks, in plain English
 
-[Voice Arena](https://voicearena.com/dictation-bench) reports how often a majority of five AI judges considered a draft usable without edits. On the 757-clip benchmark, Wispr Flow (Canto-2) scored 83.49% and Willow Voice 76.75%. A1 has no equivalent result. A literal word error rate cannot establish which app people would edit less.
+The completed diagnostic uses **151 public English recordings**. These numbers measure pipeline stages, not the complete key-release-to-text experience.
 
-![Voice Arena judged Zero Edit Rate on 150 public and 607 private clips. No comparable score for A1.](assets/benchmarks/external-benchmark-context.png)
+| What was measured | Result |
+| --- | ---: |
+| Raw speech-recognition word error rate | **20.31%** |
+| Word error rate after cleanup on every clip | **19.97%** |
+| Estimated word error rate with selective cleanup | **20.14%** |
+| Clips cleanup improved / damaged / left unchanged | **8 / 3 / 140** |
+| Cleanup calls skipped by the selective rule | **126 of 151** |
+| Speech recognition, median / p95 | **151 / 418 ms** |
+| Cleanup, median / p95 | **420 / 2,693 ms** |
 
-</details>
+![Word error rates and cleanup call counts for the 151-clip diagnostic](assets/benchmarks/pipeline-quality.png)
 
-<details>
-<summary>Where cleanup helped and how long it took</summary>
+The honest conclusion: cleanup provides a small aggregate accuracy gain, while selective cleanup removes most cleanup-model work. A1 does **not** yet have a directly comparable Voice Arena score, a paired competitor run, or a measured p95 stop-to-insert result. See [the readable benchmark report](BENCHMARKS.md) for definitions, limitations, per-stage evidence, and reproduction commands.
 
-Full cleanup lowered character edit counts on 8 clips, raised them on 3 and left the count unchanged on 140. Median speech recognition took 151 ms. Median cleanup took 420 ms, reaching 2,693 ms at the 95th percentile. These are separate warm stage timings. The delay from releasing the key to seeing the text still needs measurement.
+## Models and languages
 
-![Effect of full cleanup on 151 clips. The selective rule would skip 126 calls.](assets/benchmarks/cleanup-impact.png)
+| Task | Local model | Runtime | Model license |
+| --- | --- | --- | --- |
+| Speech recognition | Parakeet TDT v3 | FluidAudio / Core ML | CC-BY-4.0 |
+| Optional English cleanup | Vedu Scribe 0.8B | MLX Swift | Apache-2.0 |
+| Optional selection editing | Qwen 3.5 2B 4-bit | MLX Swift | Apache-2.0 family |
 
-![Median and 95th percentile stage timings. Recognition took 151 and 418 ms. Cleanup took 420 and 2,693 ms.](assets/benchmarks/stage-latency.png)
-
-[Full report](docs/BENCHMARK-REPORT-2026-12-20.md) · [Results](benchmarks/results/a1-151-pipeline-summary.json) · [Protocol](benchmarks/README.md)
-
-</details>
+A1 supports automatic recognition or a manual hint for [25 European languages](docs/MULTILINGUAL.md). English cleanup runs only for manual English or confidently detected English. Other languages keep the spoken-language transcript. Native-speaker validation is still pending.
 
 ## Build from source
 
-Use an Apple silicon Mac with macOS 15+, Xcode with Swift 6.2 and Git. Allow space for build files and voice packs. Rebuilding the bundled Metal library requires the Metal toolchain.
+Use an Apple silicon Mac with macOS 15+, Xcode with Swift 6.2, Git, and enough disk space for local voice packs.
 
 ```sh
 git clone https://github.com/fispiy/A1-Voice.git
@@ -55,41 +70,12 @@ make package
 open "outputs/A1-Voice.dmg"
 ```
 
-1. Open A1 Voice from the menu bar. Install **Basic Dictation** (about 600 MB) and grant Microphone and Accessibility access.
-2. Click in a blank TextEdit document. Press **Option + Space**, say “Let’s meet at three,” then press the shortcut again. With hold-to-talk enabled, release to finish.
-3. Review before inserting in a browser. To edit selected text, install the optional Creator Pack, select text and press **Control + Option + Space**. Review the replacement before applying it.
+Run the complete release verification with `make verify`. Benchmark reproduction is documented in [benchmarks/README.md](benchmarks/README.md).
 
-Shortcuts are configurable. History is optional and stored locally with encryption. Secure fields and terminals are blocked.
+## Project status
 
-## Languages and models
+- **94 automated tests pass** in the 0.2.9 release build; five opt-in live-model tests are skipped by default.
+- The 151-clip diagnostic and checked result files are committed for review.
+- Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 
-Choose automatic recognition or a manual hint for [25 languages](docs/MULTILINGUAL.md). English cleanup applies to manual English or confidently detected English. For other languages, A1 keeps the transcript in the spoken language.
-
-| Task | Model | Runtime | Model license |
-| --- | --- | --- | --- |
-| Speech recognition | Parakeet TDT v3 | FluidAudio / Core ML | CC-BY-4.0 |
-| Optional English cleanup | Vedu Scribe 0.8B | MLX Swift | Apache-2.0 |
-| Optional selection editing | Qwen 3.5 2B 4-bit | MLX Swift | Apache-2.0 family |
-
-<details>
-<summary>What has been tested across languages?</summary>
-
-One synthetic sentence each in 22 languages yielded 13 exact matches in each mode and 19 correct automatic text-language identifications. Estonian, Latvian and Maltese were untested. Native-speaker validation is pending.
-
-![Synthetic language test, 13 of 22 exact in manual mode, 13 of 22 automatic, 19 of 22 language IDs correct](assets/benchmarks/multilingual-smoke.png)
-
-</details>
-
-## Development
-
-```sh
-make verify             # tests, release build, resources and privacy scan (requires rg)
-make benchmark          # a new licensed diagnostic run under work/benchmarks
-make multilingual-smoke # local synthetic voice check
-python3 benchmarks/scripts/check-publication.py
-make charts             # checked snapshots; Python 3, Inkscape, ImageMagick, fontconfig and Inter
-```
-
-Benchmark runs are separate from published snapshots. Review new results, update the inputs and captions together, then regenerate the figures.
-
-[Source and reproducibility](SOURCE.md) · [Research](RESEARCH.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [GPL-3.0-or-later](LICENSE). Models and datasets retain their own licenses.
+[Source and reproducibility](SOURCE.md) · [Research](RESEARCH.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [GPL-3.0-or-later](LICENSE)
