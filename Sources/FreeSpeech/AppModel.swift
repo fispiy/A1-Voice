@@ -24,10 +24,15 @@ final class AppModel: ObservableObject {
         var id: String { rawValue }
         var title: String { self == .toggle ? "Press to start/stop" : "Hold to talk" }
     }
+    enum OverlayPlacement: String, CaseIterable, Identifiable {
+        case bottom, left, right
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+    }
 
     @Published private(set) var state: State = .idle
     @Published private(set) var liveTranscript = ""
-    @Published private(set) var audioLevel: Float = 0
+    let meter = AudioMeter()
     @Published private(set) var history: [TranscriptRecord] = []
     @Published private(set) var corePack: PackState = .notInstalled
     @Published private(set) var cleanupPack: PackState = .notInstalled
@@ -41,8 +46,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var pendingEditReplacement: String?
     @Published private(set) var pendingInsertionText: String?
     @Published private(set) var hotKeyRegistrationError: String?
+    @Published private(set) var dictationHotKeyError: String?
+    @Published private(set) var editingHotKeyError: String?
     @Published private(set) var historyError: String?
     @Published private(set) var detectedLanguageLabel = "Not detected"
+    @Published private(set) var firstUseComplete = UserDefaults.standard.bool(forKey: "firstUseComplete")
     @Published var selectedProfile: WritingProfile = WritingProfile(
         rawValue: UserDefaults.standard.string(forKey: "selectedProfile") ?? "") ?? .automatic {
             didSet { UserDefaults.standard.set(selectedProfile.rawValue, forKey: "selectedProfile") }
@@ -71,8 +79,18 @@ final class AppModel: ObservableObject {
             }
         }
     @Published var historyEnabled: Bool = UserDefaults.standard.object(forKey: "historyEnabled") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(historyEnabled, forKey: "historyEnabled") }
+        didSet {
+            UserDefaults.standard.set(historyEnabled, forKey: "historyEnabled")
+            if historyEnabled { loadHistoryIfNeeded() }
+        }
     }
+    @Published var overlayPlacement: OverlayPlacement = OverlayPlacement(
+        rawValue: UserDefaults.standard.string(forKey: "overlayPlacement") ?? "") ?? .bottom {
+            didSet {
+                UserDefaults.standard.set(overlayPlacement.rawValue, forKey: "overlayPlacement")
+                overlay?.reposition()
+            }
+        }
 
     weak var overlay: OverlayController?
     var onShortcutChange: (() -> Void)?
@@ -81,7 +99,8 @@ final class AppModel: ObservableObject {
     private let writer = LocalWritingEngine()
     private let capture = AudioCapture()
     private let contextService = AppContextService()
-    private let store = LocalHistoryStore()
+    private var historyStore: LocalHistoryStore?
+    private var historyLoaded = false
     private var snapshot: AppContextSnapshot?
     private var mode: Mode = .dictation
     private var activeSessionID: UUID?
@@ -92,10 +111,12 @@ final class AppModel: ObservableObject {
     private var pendingEditSnapshot: AppContextSnapshot?
     private var pendingInsertionSnapshot: AppContextSnapshot?
     private var recentSuccessWorkItem: DispatchWorkItem?
+    private var performanceTrace: PipelineTrace?
 
     init() {
-        history = store.load()
-        capture.onLevel = { [weak self] level in Task { @MainActor in self?.audioLevel = level } }
+        let audioMeter = meter
+        capture.onLevel = { [weak audioMeter] level in audioMeter?.ingest(level) }
+        if historyEnabled { loadHistoryIfNeeded() }
         Task { [weak self] in await self?.reloadInstalledPacksFromDisk() }
     }
 
@@ -118,11 +139,6 @@ final class AppModel: ObservableObject {
         selectedProfile == .automatic ? (snapshot?.suggestedProfile ?? .general) : selectedProfile
     }
 
-    func requestInitialPermissions() {
-        AVCaptureDevice.requestAccess(for: .audio) { _ in }
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-    }
 
     func installCorePack() {
         guard corePack != .installing else { return }
@@ -206,14 +222,17 @@ final class AppModel: ObservableObject {
 
     func stopDictation() {
         guard isListening, let id = activeSessionID, let originalSnapshot = snapshot else { return }
+        performanceTrace?.mark(.release)
         let url: URL
-        do { url = try capture.stop() }
-        catch { fail(error.localizedDescription); return }
+        do { url = try capture.stop(); meter.stop() }
+        catch { meter.stop(); fail(error.localizedDescription); return }
+        performanceTrace?.mark(.fileClosed)
         let requestedMode = mode
         state = .transcribing
         pipelineTask = Task {
             do {
                 let transcription = try await asr.transcribeDetailed(url, language: speechLanguage)
+                performanceTrace?.mark(.asrComplete)
                 let raw = transcription.text
                 try? FileManager.default.removeItem(at: url)
                 guard !Task.isCancelled, activeSessionID == id else { return }
@@ -237,9 +256,18 @@ final class AppModel: ObservableObject {
                 } else {
                     state = .cleaning
                     do {
-                        output = transcription.allowsEnglishCleanup
-                            ? try await cleanup.clean(raw, profile: resolvedProfile, vocabulary: vocabulary)
-                            : raw
+                        if transcription.allowsEnglishCleanup,
+                           CleanupRouting.shouldRunModel(on: raw), cleanupPack == .ready {
+                            performanceTrace?.mark(.cleanupEntered)
+                            output = try await cleanup.clean(
+                                raw, profile: resolvedProfile, vocabulary: vocabulary)
+                            performanceTrace?.mark(.cleanupComplete)
+                        } else {
+                            performanceTrace?.mark(.cleanupSkipped)
+                            output = transcription.allowsEnglishCleanup
+                                ? try await cleanup.clean(raw, profile: resolvedProfile, vocabulary: vocabulary)
+                                : raw
+                        }
                     } catch {
                         guard !Task.isCancelled, activeSessionID == id else { return }
                         holdDraft(
@@ -265,6 +293,7 @@ final class AppModel: ObservableObject {
     }
 
     func cancelDictation() {
+        if activeSessionID != nil { performanceTrace?.mark(.cancelled) }
         cancelDelayedUI()
         pipelineTask?.cancel()
         pipelineTask = nil
@@ -275,12 +304,14 @@ final class AppModel: ObservableObject {
         clearPendingInsertion()
         lastRawTranscript = ""
         lastFinalTranscript = ""
-        capture.cancel(); state = .idle; liveTranscript = ""; audioLevel = 0; overlay?.hide()
+        capture.cancel(); meter.stop(); state = .idle; liveTranscript = ""; overlay?.hide()
     }
 
     func approvePendingEdit() {
         guard state == .reviewingEdit, let replacement = pendingEditReplacement,
               let original = pendingEditSnapshot, let id = activeSessionID else { return }
+        performanceTrace?.mark(.targetValidationStarted)
+        performanceTrace?.mark(.accessibilityWriteAttempted)
         switch contextService.insert(replacement, into: original, editing: true) {
         case .held(let reason):
             holdDraft(replacement, outcome: .held, reason: reason, snapshot: original)
@@ -300,6 +331,7 @@ final class AppModel: ObservableObject {
             activeSessionID = nil
             fail("Edit outcome uncertain: \(reason)")
         case .inserted:
+            performanceTrace?.mark(.accessibilityWriteVerified)
             clearPendingEdit()
             completeSuccess(replacement, sessionID: id)
         }
@@ -318,6 +350,8 @@ final class AppModel: ObservableObject {
     func approvePendingInsertion() {
         guard state == .reviewingInsertion, let text = pendingInsertionText,
               let original = pendingInsertionSnapshot, let id = activeSessionID else { return }
+        performanceTrace?.mark(.targetValidationStarted)
+        performanceTrace?.mark(.accessibilityWriteAttempted)
         switch contextService.insert(text, into: original, editing: false) {
         case .held(let reason):
             holdDraft(text, outcome: .held, reason: reason, snapshot: original)
@@ -336,6 +370,7 @@ final class AppModel: ObservableObject {
             clearPendingInsertion(); activeSessionID = nil
             fail("Insertion uncertain: \(reason)")
         case .inserted:
+            performanceTrace?.mark(.accessibilityWriteVerified)
             clearPendingInsertion()
             completeSuccess(text, sessionID: id)
         }
@@ -372,8 +407,13 @@ final class AppModel: ObservableObject {
         guard let recentSuccessfulText else { return }
         _ = copy(recentSuccessfulText)
     }
+    func confirmFirstUseUndo() {
+        firstUseComplete = true
+        UserDefaults.standard.set(true, forKey: "firstUseComplete")
+    }
     func clearHistory() {
-        if store.clear() {
+        loadHistoryIfNeeded()
+        if historyStore?.clear() == true {
             history = []
             historyError = nil
         } else {
@@ -381,15 +421,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func loadHistoryIfNeeded() {
+        guard !historyLoaded else { return }
+        let store = LocalHistoryStore()
+        historyStore = store
+        history = store.load()
+        historyLoaded = true
+    }
+
     func reportHotKeyRegistration(dictationReady: Bool, editingReady: Bool) {
+        let duplicate = dictationShortcut == editingShortcut
+        dictationHotKeyError = dictationReady ? nil : duplicate
+            ? "Choose a different shortcut for dictation."
+            : "\(dictationShortcut.label) is unavailable. Dictation remains available from the menu bar."
+        editingHotKeyError = editingReady ? nil : duplicate
+            ? "Choose a different shortcut for editing."
+            : "\(editingShortcut.label) is unavailable. Selection editing remains available from the menu bar."
         if dictationReady && editingReady {
             hotKeyRegistrationError = nil
         } else {
-            let unavailable = [
-                dictationReady ? nil : dictationShortcut.label,
-                editingReady ? nil : editingShortcut.label
-            ].compactMap { $0 }.joined(separator: " and ")
-            hotKeyRegistrationError = "\(unavailable) could not be registered. Another app may already use it; menu controls remain available."
+            hotKeyRegistrationError = [dictationHotKeyError, editingHotKeyError]
+                .compactMap { $0 }.joined(separator: " ")
         }
     }
 
@@ -412,6 +464,8 @@ final class AppModel: ObservableObject {
     }
 
     private func start(_ requestedMode: Mode) {
+        performanceTrace = PipelineTrace()
+        performanceTrace?.mark(.shortcutDown)
         cancelDelayedUI()
         pipelineTask?.cancel()
         pipelineTask = nil
@@ -434,9 +488,18 @@ final class AppModel: ObservableObject {
         mode = requestedMode
         activeSessionID = UUID()
         activeApplication = snapshot?.applicationName ?? "Unknown app"
-        liveTranscript = ""; audioLevel = 0
-        do { try capture.start(); state = .listening; overlay?.show() }
-        catch { activeSessionID = nil; snapshot = nil; fail(error.localizedDescription) }
+        liveTranscript = ""; meter.stop()
+        do {
+            try capture.start()
+            meter.start()
+            state = .listening
+            performanceTrace?.mark(.recordingReady)
+            overlay?.show()
+        } catch {
+            activeSessionID = nil
+            snapshot = nil
+            fail(error.localizedDescription)
+        }
     }
 
     private func beginHoldDictation() {
@@ -466,6 +529,7 @@ final class AppModel: ObservableObject {
             pendingEditReplacement = final
             pendingEditSnapshot = snapshot
             state = .reviewingEdit
+            performanceTrace?.mark(.confirmationWait)
             overlay?.show()
             return
         }
@@ -473,9 +537,12 @@ final class AppModel: ObservableObject {
             pendingInsertionText = final
             pendingInsertionSnapshot = snapshot
             state = .reviewingInsertion
+            performanceTrace?.mark(.confirmationWait)
             overlay?.show()
             return
         }
+        performanceTrace?.mark(.targetValidationStarted)
+        performanceTrace?.mark(.accessibilityWriteAttempted)
         switch contextService.insert(final, into: snapshot, editing: mode == .edit) {
         case .held(let reason):
             holdDraft(final, outcome: .held, reason: reason, snapshot: snapshot)
@@ -495,7 +562,7 @@ final class AppModel: ObservableObject {
             fail("Insertion uncertain: \(reason)")
             return
         case .inserted:
-            break
+            performanceTrace?.mark(.accessibilityWriteVerified)
         }
         completeSuccess(final, sessionID: sessionID)
     }
@@ -508,7 +575,8 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: expiry)
         if historyEnabled {
             let record = TranscriptRecord(text: final, createdAt: Date(), application: activeApplication, profile: resolvedProfile.rawValue)
-            if store.save(record) {
+            loadHistoryIfNeeded()
+            if historyStore?.save(record) == true {
                 history.insert(record, at: 0)
                 history = Array(history.prefix(50))
                 historyError = nil
@@ -536,12 +604,14 @@ final class AppModel: ObservableObject {
         _ text: String, outcome: PendingDraft.Outcome, reason: String,
         snapshot: AppContextSnapshot
     ) {
+        performanceTrace?.mark(.draftPresented)
         pendingDraft = PendingDraft(
             text: text, outcome: outcome, reason: reason,
             destination: snapshot.applicationName, createdAt: Date())
     }
 
     private func fail(_ message: String) {
+        performanceTrace?.mark(.failed)
         cancelDelayedUI()
         state = .error(message); overlay?.show()
         scheduleDismiss(after: 2.5, expected: .error(message), sessionID: activeSessionID)

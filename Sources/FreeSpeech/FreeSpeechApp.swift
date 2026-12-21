@@ -9,7 +9,7 @@ struct A1VoiceApp: App {
     var body: some Scene {
         Settings {
             SettingsView(model: appDelegate.model)
-                .frame(width: 760, height: 600)
+                .frame(minWidth: 700, idealWidth: 760, minHeight: 480, idealHeight: 560)
         }
     }
 }
@@ -23,13 +23,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var editHotKey: GlobalHotKey?
     private var dictationMenuItem: NSMenuItem?
     private var editingMenuItem: NSMenuItem?
+    private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
         overlay = OverlayController(model: model)
         model.overlay = overlay
-        model.requestInitialPermissions()
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = A1Brand.menuBarImage()
@@ -50,8 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onShortcutChange = { [weak self] in self?.configureHotKeys() }
         configureHotKeys()
 
-        if !UserDefaults.standard.bool(forKey: "hasShownWelcome") {
-            UserDefaults.standard.set(true, forKey: "hasShownWelcome")
+        if !model.firstUseComplete {
             openSettings()
         }
     }
@@ -63,10 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let editing = model.editingShortcut
         dictationMenuItem?.title = "Toggle Dictation  \(dictation.label)"
         editingMenuItem?.title = "Edit Selection  \(editing.label)"
-        guard dictation != editing else {
-            model.reportHotKeyRegistration(dictationReady: false, editingReady: false)
-            return
-        }
         hotKey = GlobalHotKey(
             id: 1, keyCode: dictation.keyCode, modifiers: dictation.modifiers,
             onPress: { [weak self] in
@@ -75,8 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onRelease: { [weak self] in
                 Task { @MainActor in self?.model.dictationHotKeyReleased() }
             })
-        editHotKey = GlobalHotKey(id: 2, keyCode: editing.keyCode, modifiers: editing.modifiers) { [weak self] in
-            Task { @MainActor in self?.model.toggleEditing() }
+        if dictation != editing {
+            editHotKey = GlobalHotKey(id: 2, keyCode: editing.keyCode, modifiers: editing.modifiers) { [weak self] in
+                Task { @MainActor in self?.model.toggleEditing() }
+            }
         }
         model.reportHotKeyRegistration(
             dictationReady: hotKey != nil, editingReady: editHotKey != nil)
@@ -89,7 +86,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func copyRecentSuccess() { model.copyRecentSuccess() }
 
     @objc private func openSettings() {
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        let window: NSWindow
+        if let settingsWindow {
+            window = settingsWindow
+        } else {
+            window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false)
+            window.title = "A1 Voice"
+            window.minSize = NSSize(width: 700, height: 480)
+            window.isReleasedWhenClosed = false
+            window.setFrameAutosaveName("A1VoiceSettingsWindow")
+            window.contentView = NSHostingView(rootView: SettingsView(model: model))
+            window.center()
+            settingsWindow = window
+        }
+        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 

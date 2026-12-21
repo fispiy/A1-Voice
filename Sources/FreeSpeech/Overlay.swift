@@ -10,7 +10,7 @@ final class OverlayController: NSObject {
     init(model: AppModel) {
         self.model = model
         window = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 92, height: 216),
+            contentRect: NSRect(x: 0, y: 0, width: 312, height: 66),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -28,8 +28,12 @@ final class OverlayController: NSObject {
 
     func show() {
         cancelScheduledHide()
-        let size = model.state == .reviewingEdit || model.state == .reviewingInsertion
-            ? NSSize(width: 520, height: 460) : NSSize(width: 92, height: 216)
+        let size: NSSize
+        switch model.state {
+        case .reviewingEdit, .reviewingInsertion: size = NSSize(width: 520, height: 460)
+        case .error: size = NSSize(width: 396, height: 128)
+        default: size = NSSize(width: 312, height: 66)
+        }
         window.setContentSize(size)
         position()
         window.orderFrontRegardless()
@@ -38,6 +42,11 @@ final class OverlayController: NSObject {
     func hide() {
         cancelScheduledHide()
         window.orderOut(nil)
+    }
+
+    func reposition() {
+        guard window.isVisible else { return }
+        position()
     }
 
     func showSuccessThenHide() {
@@ -58,7 +67,21 @@ final class OverlayController: NSObject {
     private func position() {
         let screen = NSScreen.main ?? NSScreen.screens.first
         guard let frame = screen?.visibleFrame else { return }
-        let origin = NSPoint(x: frame.maxX - window.frame.width - 18, y: frame.midY - window.frame.height / 2)
+        let origin: NSPoint
+        switch model.overlayPlacement {
+        case .bottom:
+            origin = NSPoint(
+                x: frame.midX - window.frame.width / 2,
+                y: frame.minY + 24)
+        case .left:
+            origin = NSPoint(
+                x: frame.minX + 18,
+                y: frame.midY - window.frame.height / 2)
+        case .right:
+            origin = NSPoint(
+                x: frame.maxX - window.frame.width - 18,
+                y: frame.midY - window.frame.height / 2)
+        }
         window.setFrameOrigin(origin)
     }
 }
@@ -113,58 +136,41 @@ struct VoiceCapsule: View {
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.18)))
     }
 
-    private var compactCapsule: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(model.isListening ? A1Brand.cobalt : A1Brand.ink)
-                    .frame(width: 56, height: 56)
-                    .shadow(color: A1Brand.coral.opacity(model.isListening ? 0.42 : 0), radius: 14)
-                Image(systemName: model.isListening ? "waveform" : statusIcon)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .symbolEffect(.variableColor.iterative, isActive: model.isListening)
+    @ViewBuilder private var compactCapsule: some View {
+        if case .error(let message) = model.state {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.circle")
+                ScrollView { Text(message).frame(maxWidth: .infinity, alignment: .leading) }
             }
-
-            LevelMeter(level: model.audioLevel)
-                .frame(width: 42, height: 58)
-
-            Text(model.stateLabel)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.88))
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-
-            if model.state != .idle {
-                HStack(spacing: 8) {
-                    if model.isListening {
-                        Button(action: model.stopDictation) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .bold))
-                                .frame(width: 30, height: 30)
-                                .background(.white.opacity(0.13), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white)
-                        .accessibilityLabel("Finish dictation")
-                    }
+            .padding(16)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        } else {
+            HStack(spacing: 12) {
+                if model.isListening {
+                    LevelMeter(meter: model.meter).frame(width: 38, height: 32)
+                } else {
+                    Image(systemName: statusIcon).frame(width: 38)
+                }
+                Text(model.stateLabel).font(.headline)
+                Spacer(minLength: 4)
+                if model.isListening {
+                    Button(action: model.stopDictation) {
+                        Image(systemName: "stop.fill").frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.16), in: Circle())
+                    }.accessibilityLabel("Finish dictation")
+                }
+                if model.state != .success && model.state != .idle {
                     Button(action: model.cancelDictation) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .frame(width: 30, height: 30)
-                            .background(.white.opacity(0.13), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
-                    .accessibilityLabel("Cancel dictation")
+                        Image(systemName: "xmark").frame(width: 32, height: 32)
+                    }.accessibilityLabel("Cancel dictation")
                 }
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(height: 54)
+            .background(A1Brand.ink, in: Capsule())
         }
-        .padding(.vertical, 14)
-        .frame(width: 84)
-        .frame(minHeight: 190)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 30).stroke(.white.opacity(0.16), lineWidth: 1))
     }
 
     private func editReview(original: String, replacement: String) -> some View {
@@ -229,17 +235,67 @@ struct VoiceCapsule: View {
 }
 
 private struct LevelMeter: View {
-    let level: Float
+    @ObservedObject var meter: AudioMeter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var level: Float { min(1, max(0, meter.level)) }
 
     var body: some View {
         HStack(alignment: .center, spacing: 3) {
             ForEach(0..<5, id: \.self) { index in
                 Capsule()
                     .fill(Color.white.opacity(0.82))
-                    .frame(width: 4, height: max(7, CGFloat(level) * CGFloat([24, 42, 56, 38, 20][index])))
-                    .animation(.spring(response: 0.14, dampingFraction: 0.72), value: level)
+                    .frame(width: 4, height: max(7, CGFloat(level) * CGFloat([14, 24, 32, 22, 12][index])))
+                    .animation(reduceMotion ? nil : .linear(duration: 0.06), value: level)
             }
         }
         .frame(maxHeight: .infinity)
+        .accessibilityHidden(true)
+    }
+}
+
+@MainActor
+final class AudioMeter: ObservableObject {
+    @Published private(set) var level: Float = 0
+    nonisolated private let sample = MeterSample()
+    private var timer: Timer?
+
+    /// Called from the realtime audio callback. It performs one bounded lock and never
+    /// creates a MainActor task or publishes a SwiftUI update from the audio thread.
+    nonisolated func ingest(_ value: Float) {
+        sample.set(min(1, max(0, value)))
+    }
+
+    func start() {
+        stop()
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.level = self.sample.get()
+            }
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        sample.set(0)
+        level = 0
+    }
+}
+
+private final class MeterSample: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Float = 0
+
+    func set(_ newValue: Float) {
+        lock.lock()
+        value = newValue
+        lock.unlock()
+    }
+
+    func get() -> Float {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
     }
 }

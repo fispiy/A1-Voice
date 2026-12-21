@@ -48,16 +48,18 @@ final class AppContextService {
             .contains(where: terminalKey.contains)
         let protectedApp = ["1password", "bitwarden", "lastpass", "dashlane", "keepass", "passwords"]
             .contains(where: terminalKey.contains)
-        let requiresReview = [
-            "com.apple.safari", "com.google.chrome", "com.microsoft.edgemac",
-            "org.mozilla.firefox", "com.brave.browser", "com.operasoftware.opera",
-            "com.openai.codex", "com.tinyspeck.slackmacgap", "com.hnc.discord",
-            "com.microsoft.vscode", "notion.id"
-        ].contains(bundle.lowercased())
         let roleValue = Self.stringAttribute(kAXRoleAttribute, from: element)
         let subroleValue = Self.stringAttribute(kAXSubroleAttribute, from: element)
         let role = roleValue ?? ""
         let subrole = subroleValue ?? ""
+        let electronFramework = application?.bundleURL?
+            .appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path
+        let requiresReview = DestinationRiskClassifier.requiresExplicitReview(
+            appName: appName,
+            bundleIdentifier: bundle,
+            role: role,
+            subrole: subrole,
+            hasElectronFramework: electronFramework.map(FileManager.default.fileExists) ?? false)
         let classificationSucceeded = element != nil && roleValue != nil
         var initialPID: pid_t = 0
         let pidMatches = element != nil
@@ -254,5 +256,29 @@ final class AppContextService {
             stringForRange(
                 TextRange(location: afterStart, length: min(16, max(0, characterCount - afterStart))),
                 from: element))
+    }
+}
+
+enum DestinationRiskClassifier {
+    /// Browser and Electron controls can keep the same Accessibility identity while the
+    /// page, conversation, or workspace behind them changes. Unknown apps are classified
+    /// by structure and naming as well as by known bundle identifiers.
+    static func requiresExplicitReview(
+        appName: String,
+        bundleIdentifier: String,
+        role: String,
+        subrole: String,
+        hasElectronFramework: Bool
+    ) -> Bool {
+        if hasElectronFramework { return true }
+        let identity = "\(appName) \(bundleIdentifier)".lowercased()
+        let webIdentityTokens = [
+            "browser", "safari", "chrome", "chromium", "firefox", "edge", "brave",
+            "opera", "vivaldi", "orion", "arc", "dia", "slack", "discord", "notion",
+            "vscode", "visual studio code", "codex"
+        ]
+        if webIdentityTokens.contains(where: identity.contains) { return true }
+        let accessibilityRole = "\(role) \(subrole)".lowercased()
+        return accessibilityRole.contains("webarea") || accessibilityRole.contains("browser")
     }
 }
