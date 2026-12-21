@@ -30,6 +30,12 @@ final class AppContextSafetyTests: XCTestCase {
         XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Preview", bundleIdentifier: "com.apple.Preview",
             role: "AXButton", subrole: ""))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
+            appName: "Google Chrome", bundleIdentifier: "com.google.Chrome",
+            role: "AXWebArea", subrole: ""))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
+            appName: "Safari", bundleIdentifier: "com.apple.Safari",
+            role: "AXStaticText", subrole: ""))
         XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Codex", bundleIdentifier: "com.openai.codex",
             role: "AXUnknownEditor", subrole: ""))

@@ -4,7 +4,7 @@ import ApplicationServices
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum State: Equatable { case idle, starting, preparingEditor, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, error(String) }
+    enum State: Equatable { case idle, starting, preparingEditor, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, notice(String), error(String) }
     enum Mode { case dictation, edit }
     enum PackState: Equatable { case notInstalled, installed, installing, ready, failed(String) }
     struct PendingDraft: Identifiable {
@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var dictationHotKeyError: String?
     @Published private(set) var editingHotKeyError: String?
     @Published private(set) var historyError: String?
+    @Published private(set) var errorShowsDraftActions = false
     @Published private(set) var detectedLanguageLabel = "Not detected"
     @Published private(set) var firstUseComplete = UserDefaults.standard.bool(forKey: "firstUseComplete")
     @Published var selectedProfile: WritingProfile = WritingProfile(
@@ -154,6 +155,7 @@ final class AppModel: ObservableObject {
         case .reviewingEdit: return "Review edit"
         case .reviewingInsertion: return "Review destination"
         case .success: return "Done"
+        case .notice(let message): return message
         case .error(let message): return message
         }
     }
@@ -271,7 +273,7 @@ final class AppModel: ObservableObject {
                     lastRawTranscript = ""
                     liveTranscript = ""
                     lastFinalTranscript = ""
-                    fail(A1PipelineError.noSpeech.localizedDescription)
+                    dismissSilently()
                     return
                 }
                 detectedLanguageLabel = Self.languageLabel(for: transcription)
@@ -308,7 +310,7 @@ final class AppModel: ObservableObject {
                         liveTranscript = raw
                         lastFinalTranscript = raw
                         activeSessionID = nil
-                        fail("Cleanup failed; the complete raw draft was held")
+                        fail("Cleanup failed; the complete raw draft was held", showsDraftActions: true)
                         return
                     }
                 }
@@ -317,7 +319,15 @@ final class AppModel: ObservableObject {
             } catch {
                 try? FileManager.default.removeItem(at: url)
                 guard !Task.isCancelled, activeSessionID == id else { return }
-                fail(error.localizedDescription)
+                if let pipelineError = error as? A1PipelineError,
+                   case .noSpeech = pipelineError {
+                    dismissSilently()
+                } else if let pipelineError = error as? A1PipelineError,
+                          case .noAudio = pipelineError {
+                    dismissSilently()
+                } else {
+                    fail(error.localizedDescription)
+                }
             }
             if activeSessionID == id { pipelineTask = nil }
         }
@@ -350,19 +360,19 @@ final class AppModel: ObservableObject {
             holdDraft(replacement, outcome: .held, reason: reason, snapshot: original)
             clearPendingEdit()
             activeSessionID = nil
-            fail("Edit held: \(reason)")
+            fail("Edit held: \(reason)", showsDraftActions: true)
         case .unsupported(let reason), .rejected(let reason):
             holdDraft(
                 replacement, outcome: reason.contains("unsupported") ? .unsupported : .rejected,
                 reason: reason, snapshot: original)
             clearPendingEdit()
             activeSessionID = nil
-            fail("Edit not inserted: \(reason)")
+            fail("Edit not inserted: \(reason)", showsDraftActions: true)
         case .uncertain(let reason):
             holdDraft(replacement, outcome: .uncertain, reason: reason, snapshot: original)
             clearPendingEdit()
             activeSessionID = nil
-            fail("Edit outcome uncertain: \(reason)")
+            fail("Edit outcome uncertain: \(reason)", showsDraftActions: true)
         case .inserted, .insertedUnverified:
             performanceTrace?.mark(.accessibilityWriteVerified)
             clearPendingEdit()
@@ -389,19 +399,19 @@ final class AppModel: ObservableObject {
         case .held(let reason):
             holdDraft(text, outcome: .held, reason: reason, snapshot: original)
             clearPendingInsertion(); activeSessionID = nil
-            fail("Draft held: \(reason)")
+            fail("Draft held: \(reason)", showsDraftActions: true)
         case .unsupported(let reason):
             holdDraft(text, outcome: .unsupported, reason: reason, snapshot: original)
             clearPendingInsertion(); activeSessionID = nil
-            fail("Draft not inserted: \(reason)")
+            fail("Draft not inserted: \(reason)", showsDraftActions: true)
         case .rejected(let reason):
             holdDraft(text, outcome: .rejected, reason: reason, snapshot: original)
             clearPendingInsertion(); activeSessionID = nil
-            fail("Draft not inserted: \(reason)")
+            fail("Draft not inserted: \(reason)", showsDraftActions: true)
         case .uncertain(let reason):
             holdDraft(text, outcome: .uncertain, reason: reason, snapshot: original)
             clearPendingInsertion(); activeSessionID = nil
-            fail("Insertion uncertain: \(reason)")
+            fail("Insertion uncertain: \(reason)", showsDraftActions: true)
         case .inserted:
             performanceTrace?.mark(.accessibilityWriteVerified)
             clearPendingInsertion()
@@ -435,6 +445,7 @@ final class AppModel: ObservableObject {
     }
     func discardPendingDraft() {
         pendingDraft = nil
+        errorShowsDraftActions = false
         lastRawTranscript = ""
         lastFinalTranscript = ""
         snapshot = nil
@@ -496,6 +507,7 @@ final class AppModel: ObservableObject {
 
     private var isTerminalState: Bool {
         if case .error = state { return true }
+        if case .notice = state { return true }
         return state == .success
     }
 
@@ -507,34 +519,34 @@ final class AppModel: ObservableObject {
         pipelineTask = nil
         // A held insertion is recoverable reference material, not a modal workflow.
         // Keep it available in Settings while allowing the next dictation to start.
-        guard pendingEditReplacement == nil else { fail("Approve or cancel the pending edit first"); return }
-        guard pendingInsertionText == nil else { fail("Approve or cancel the pending insertion first"); return }
-        guard corePack == .ready else { fail("Install the Core Voice Pack"); return }
-        guard requestedMode != .edit || creatorPack == .ready else { fail("Install the Creator Pack"); return }
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { fail("Allow Microphone access"); return }
+        guard pendingEditReplacement == nil else { showNotice("Finish reviewing the edit first"); return }
+        guard pendingInsertionText == nil else { showNotice("Finish reviewing the draft first"); return }
+        guard corePack == .ready else { showNotice("Finish setup in A1 Voice"); return }
+        guard requestedMode != .edit || creatorPack == .ready else { showNotice("Install the Creator Pack first"); return }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { showNotice("Allow microphone access in A1 Voice"); return }
         mode = requestedMode
         state = .starting
         overlay?.show()
         snapshot = contextService.capture()
-        guard snapshot?.isSecure != true else { fail("A1 is disabled in secure fields"); return }
-        guard snapshot?.isTerminal != true else { fail("A1 does not insert into terminal surfaces"); return }
+        guard snapshot?.isSecure != true else { showNotice("A1 is unavailable in secure fields"); return }
+        guard snapshot?.isTerminal != true else { showNotice("A1 is unavailable in terminals"); return }
         guard snapshot?.isReadableTarget == true else {
-            fail("A1 could not verify this text field safely"); return
+            showNotice("Click a text field to dictate"); return
         }
         if requestedMode == .dictation,
            let selectionRange = snapshot?.selectedRange,
            selectionRange.length > 0 {
-            fail("Clear the selection before dictating"); return
+            showNotice("Clear the selection before dictating"); return
         }
         if requestedMode == .dictation,
            snapshot?.selectedRange == nil,
            snapshot?.allowsGuardedPaste != true {
-            fail("This text field does not support safe dictation insertion"); return
+            showNotice("This field does not support dictation"); return
         }
         if requestedMode == .edit, snapshot?.selectedRange == nil {
-            fail("This app does not expose a verifiable text selection"); return
+            showNotice("Select editable text first"); return
         }
-        if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { fail("Select text to edit first"); return }
+        if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { showNotice("Select text to edit first"); return }
         activeSessionID = UUID()
         activeApplication = snapshot?.applicationName ?? "Unknown app"
         liveTranscript = ""; meter.stop()
@@ -616,7 +628,7 @@ final class AppModel: ObservableObject {
         guard activeSessionID == sessionID else { return }
         let final = mode == .edit && resolvedProfile == .code
             ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !final.isEmpty else { fail("Nothing heard"); return }
+        guard !final.isEmpty else { dismissSilently(); return }
         liveTranscript = final
         lastFinalTranscript = final
         if mode == .edit {
@@ -642,19 +654,19 @@ final class AppModel: ObservableObject {
         case .held(let reason):
             holdDraft(final, outcome: .held, reason: reason, snapshot: snapshot)
             activeSessionID = nil
-            fail("Draft held: \(reason)")
+            fail("Draft held: \(reason)", showsDraftActions: true)
             return
         case .unsupported(let reason), .rejected(let reason):
             holdDraft(
                 final, outcome: reason.contains("unsupported") ? .unsupported : .rejected,
                 reason: reason, snapshot: snapshot)
             activeSessionID = nil
-            fail("Draft not inserted: \(reason)")
+            fail("Draft not inserted: \(reason)", showsDraftActions: true)
             return
         case .uncertain(let reason):
             holdDraft(final, outcome: .uncertain, reason: reason, snapshot: snapshot)
             activeSessionID = nil
-            fail("Insertion uncertain: \(reason)")
+            fail("Insertion uncertain: \(reason)", showsDraftActions: true)
             return
         case .inserted:
             performanceTrace?.mark(.accessibilityWriteVerified)
@@ -707,11 +719,37 @@ final class AppModel: ObservableObject {
             destination: snapshot.applicationName, createdAt: Date())
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, showsDraftActions: Bool = false) {
         performanceTrace?.mark(.failed)
         cancelDelayedUI()
+        errorShowsDraftActions = showsDraftActions
         state = .error(message); overlay?.show()
         scheduleDismiss(after: 2.5, expected: .error(message), sessionID: activeSessionID)
+    }
+
+    private func showNotice(_ message: String) {
+        cancelDelayedUI()
+        errorShowsDraftActions = false
+        activeSessionID = nil
+        holdSessionID = nil
+        snapshot = nil
+        state = .notice(message)
+        overlay?.show()
+        scheduleDismiss(after: 1.1, expected: .notice(message), sessionID: nil)
+    }
+
+    private func dismissSilently() {
+        cancelDelayedUI()
+        activeSessionID = nil
+        holdSessionID = nil
+        snapshot = nil
+        pipelineTask = nil
+        lastRawTranscript = ""
+        lastFinalTranscript = ""
+        liveTranscript = ""
+        errorShowsDraftActions = false
+        state = .idle
+        overlay?.hide()
     }
 
     private func cancelDelayedUI() {

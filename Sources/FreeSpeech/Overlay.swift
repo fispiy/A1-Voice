@@ -153,7 +153,7 @@ struct VoiceCapsule: View {
                     Image(systemName: "exclamationmark.circle")
                     ScrollView { Text(message).frame(maxWidth: .infinity, alignment: .leading) }
                 }
-                if model.pendingDraft != nil {
+                if model.pendingDraft != nil && model.errorShowsDraftActions {
                     HStack {
                         Spacer()
                         Button("Discard draft", role: .destructive, action: model.discardPendingDraft)
@@ -163,6 +163,13 @@ struct VoiceCapsule: View {
             }
             .padding(16)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        } else if case .notice(let message) = model.state {
+            HStack(spacing: 10) {
+                Image(systemName: "text.cursor")
+                Text(message).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(.white).padding(.horizontal, 18)
+            .frame(height: 56).background(A1Brand.ink, in: Capsule())
         } else {
             HStack(spacing: 12) {
                 if model.state == .success {

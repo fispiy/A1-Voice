@@ -401,7 +401,11 @@ enum DestinationCapabilityClassifier {
            identity.contains("codex") || identity.contains("com.openai.codex") {
             return true
         }
-        let editableRoles = ["textfield", "textarea", "searchfield", "combobox", "webarea", "group", "statictext"]
+        // A page, group, or static label is readable but not necessarily editable. Requiring
+        // a text-control role prevents an accidental shortcut press over ordinary content
+        // from starting a recording. Known Electron editors such as Codex are handled by
+        // the explicit identity exception above.
+        let editableRoles = ["textfield", "textarea", "searchfield", "combobox"]
         return editableRoles.contains(where: accessibilityRole.contains)
     }
 
