@@ -10,12 +10,20 @@ final class LocalHistoryStore {
     private let key: SymmetricKey?
     private let retentionLimit = 50
 
-    init() {
-        self.key = Self.loadOrCreateKey()
+    convenience init() {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("A1Voice", isDirectory: true)
+        self.init(rootURL: root)
+    }
+
+    init(rootURL root: URL) {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        open(root.appendingPathComponent("history.sqlite3"))
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        self.key = Self.loadOrCreateFileKey(at: root.appendingPathComponent("history-v2.key"))
+        // Keep the older Keychain-encrypted database untouched. Development signatures
+        // change on every local build, which made macOS repeatedly request the login
+        // password. Version 2 uses a private, local file key and never queries Keychain.
+        open(root.appendingPathComponent("history-v2.sqlite3"))
     }
 
     init(databaseURL: URL, key: SymmetricKey) {
@@ -26,6 +34,7 @@ final class LocalHistoryStore {
     private func open(_ url: URL) {
         guard sqlite3_open(url.path, &database) == SQLITE_OK,
               sqlite3_exec(database, "CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, created REAL NOT NULL, app TEXT NOT NULL, profile TEXT NOT NULL, words INTEGER NOT NULL, cipher TEXT NOT NULL)", nil, nil, nil) == SQLITE_OK else { return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         _ = prune()
     }
 
@@ -99,45 +108,29 @@ final class LocalHistoryStore {
         return String(data: clear, encoding: .utf8)
     }
 
-    private static func loadOrCreateKey() -> SymmetricKey? {
-        let service = "org.fispiy.a1voice.history"
-        let account = "local-history-v1"
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecAttrSynchronizable as String: false
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecSuccess, let data = item as? Data, data.count == 32 {
+    private static func loadOrCreateFileKey(at url: URL) -> SymmetricKey? {
+        let files = FileManager.default
+        if files.fileExists(atPath: url.path) {
+            guard let data = try? Data(contentsOf: url), data.count == 32 else { return nil }
             return SymmetricKey(data: data)
         }
-        // A locked, denied, or corrupt existing item must never be replaced.
-        guard status == errSecItemNotFound else { return nil }
-        let legacyQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecReturnData as String: true,
-            kSecAttrSynchronizable as String: false
-        ]
-        item = nil
-        let legacyStatus = SecItemCopyMatching(legacyQuery as CFDictionary, &item)
-        if legacyStatus == errSecSuccess, let data = item as? Data, data.count == 32 {
-            return SymmetricKey(data: data)
+
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            return nil
         }
-        guard legacyStatus == errSecItemNotFound else { return nil }
-        let data = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
-        let add: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: false,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData as String: data
-        ]
-        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return nil }
-        return SymmetricKey(data: data)
+        let data = Data(bytes)
+        do {
+            try data.write(to: url, options: [.atomic])
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var mutableURL = url
+            try mutableURL.setResourceValues(values)
+            return SymmetricKey(data: data)
+        } catch {
+            try? files.removeItem(at: url)
+            return nil
+        }
     }
 }

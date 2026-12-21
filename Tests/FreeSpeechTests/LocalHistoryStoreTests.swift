@@ -4,6 +4,25 @@ import XCTest
 @testable import A1Voice
 
 final class LocalHistoryStoreTests: XCTestCase {
+    func testFileKeyHistorySurvivesRelaunchWithoutKeychain() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("a1-history-file-key-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let record = TranscriptRecord(text: "local encrypted history", createdAt: Date())
+
+        do {
+            let store = LocalHistoryStore(rootURL: directory)
+            XCTAssertTrue(store.save(record))
+        }
+        let keyURL = directory.appendingPathComponent("history-v2.key")
+        XCTAssertEqual(try Data(contentsOf: keyURL).count, 32)
+        let permissions = try FileManager.default.attributesOfItem(atPath: keyURL.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(permissions?.intValue, 0o600)
+
+        let reopened = LocalHistoryStore(rootURL: directory)
+        XCTAssertEqual(reopened.load().first?.text, record.text)
+    }
+
     func testRetentionAndClearSurviveRelaunch() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("a1-history-tests-\(UUID().uuidString)", isDirectory: true)

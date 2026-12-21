@@ -613,7 +613,8 @@ private struct PreferencesPage: View {
                 }
                 SettingSection("History") {
                     Toggle("Save dictations on this Mac", isOn: $model.historyEnabled)
-                    Text("Encrypted with a key in your Mac Keychain.").font(.caption).foregroundStyle(.secondary)
+                    Text("Encrypted with a private key stored only in A1’s local Application Support folder.")
+                        .font(.caption).foregroundStyle(.secondary)
                     if !model.history.isEmpty { Button("Clear history", role: .destructive, action: model.clearHistory) }
                 }
                 SettingSection("Permissions") {
