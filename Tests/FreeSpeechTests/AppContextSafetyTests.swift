@@ -38,4 +38,10 @@ final class AppContextSafetyTests: XCTestCase {
         XCTAssertEqual(HotKeyChoice(rawValue: custom.rawValue), custom)
         XCTAssertEqual(custom.label, "⌥⌘ A")
     }
+
+    func testMountedInstallerCopyIsDistinguishedFromApplicationsCopy() {
+        XCTAssertTrue(LaunchLocation.isMountedDiskImage("/Volumes/A1 Voice/A1 Voice.app"))
+        XCTAssertFalse(LaunchLocation.isMountedDiskImage("/Applications/A1 Voice.app"))
+        XCTAssertFalse(LaunchLocation.isMountedDiskImage("/Users/test/Applications/A1 Voice.app"))
+    }
 }

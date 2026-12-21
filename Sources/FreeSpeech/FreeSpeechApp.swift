@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if relaunchInstalledCopyIfNeeded() { return }
         // Keep A1 visible in the Dock so installation, relaunching and permission grants
         // behave like a normal Mac app. The menu-bar control remains available as well.
         NSApp.setActivationPolicy(.regular)
@@ -55,6 +56,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !model.firstUseComplete {
             openSettings()
         }
+    }
+
+    /// Accessibility and microphone grants are tied to the application identity at a stable
+    /// location. Running the read-only copy inside a mounted DMG creates a second identity and
+    /// makes System Settings appear enabled while AXIsProcessTrusted remains false.
+    private func relaunchInstalledCopyIfNeeded() -> Bool {
+        guard LaunchLocation.isMountedDiskImage(Bundle.main.bundleURL.path) else { return false }
+        let installed = URL(fileURLWithPath: "/Applications/A1 Voice.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: installed.path) else {
+            let alert = NSAlert()
+            alert.messageText = "Move A1 Voice to Applications"
+            alert.informativeText = "A1 cannot use macOS permissions reliably while running from the installer. Drag A1 Voice onto Applications, then open the Applications copy."
+            alert.addButton(withTitle: "Show Applications")
+            alert.addButton(withTitle: "Quit")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
+            }
+            NSApp.terminate(nil)
+            return true
+        }
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: installed, configuration: configuration) { _, error in
+            Task { @MainActor in
+                if let error {
+                    let alert = NSAlert(error: error)
+                    alert.messageText = "A1 could not open the Applications copy"
+                    alert.runModal()
+                    return
+                }
+                NSApp.terminate(nil)
+            }
+        }
+        return true
     }
 
     private func configureHotKeys() {
@@ -112,4 +148,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func quit() { model.shutdown(); NSApp.terminate(nil) }
 
     func applicationWillTerminate(_ notification: Notification) { model.shutdown() }
+}
+
+enum LaunchLocation {
+    static func isMountedDiskImage(_ path: String) -> Bool {
+        URL(fileURLWithPath: path).standardizedFileURL.path.hasPrefix("/Volumes/")
+    }
 }
