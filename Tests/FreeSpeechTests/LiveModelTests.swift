@@ -16,8 +16,10 @@ final class LiveModelTests: XCTestCase {
         let cleanupReady = await cleanup.isReady
         XCTAssertTrue(speechReady)
         XCTAssertTrue(cleanupReady)
+        let cleanupStart = ContinuousClock.now
         let generated = try await cleanup.clean(
             "um hello comma world period", profile: .general, vocabulary: [])
+        print("A1_LIVE_VEDU output=\(generated.debugDescription) elapsed_ms=\(milliseconds(since: cleanupStart))")
         XCTAssertFalse(generated.isEmpty)
         XCTAssertFalse(generated.contains("<think>"))
         XCTAssertFalse(generated.contains("<|"))
@@ -31,10 +33,12 @@ final class LiveModelTests: XCTestCase {
         try await writer.prepare()
         let ready = await writer.isReady
         XCTAssertTrue(ready)
+        let editStart = ContinuousClock.now
         let generated = try await writer.edit(
             selection: "send twelve copies",
             instruction: "Change twelve to twenty",
             profile: .general)
+        print("A1_LIVE_QWEN output=\(generated.debugDescription) elapsed_ms=\(milliseconds(since: editStart))")
         XCTAssertFalse(generated.isEmpty)
     }
 
@@ -68,5 +72,11 @@ final class LiveModelTests: XCTestCase {
                 additionalContext: ["enable_thinking": false])
             XCTAssertEqual(actual, expected, "Tokenizer mismatch for: \(user)")
         }
+    }
+
+    private func milliseconds(since start: ContinuousClock.Instant) -> Int {
+        let duration = start.duration(to: .now)
+        return Int(duration.components.seconds * 1_000
+            + duration.components.attoseconds / 1_000_000_000_000_000)
     }
 }
