@@ -17,6 +17,7 @@ if [[ ! -f "$ROOT_DIR/Resources/mlx.metallib" ]]; then
 fi
 "$ROOT_DIR/scripts/stage-metal.sh" release
 
+/bin/rm -rf "$APP_DIR" "$DIST_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp ".build/release/A1Voice" "$APP_DIR/Contents/MacOS/A1Voice"
 cp "Resources/mlx.metallib" "$APP_DIR/Contents/MacOS/mlx.metallib"
@@ -38,14 +39,15 @@ cp "SOURCE.md" "$OUTPUT_DIR/SOURCE.md"
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
-mkdir -p "$DIST_DIR"
+mkdir -p "$DIST_DIR/Documentation"
 ditto "$APP_DIR" "$DIST_DIR/A1 Voice.app"
-cp "README.md" "$DIST_DIR/README.md"
-cp "SOURCE.md" "$DIST_DIR/SOURCE.md"
-cp "LICENSE" "$DIST_DIR/LICENSE"
-cp "PRIVACY.md" "$DIST_DIR/PRIVACY.md"
-cp "THIRD_PARTY_NOTICES.md" "$DIST_DIR/THIRD_PARTY_NOTICES.md"
-cp "Resources/mlx.metallib.provenance.json" "$DIST_DIR/mlx.metallib.provenance.json"
+ln -s /Applications "$DIST_DIR/Applications"
+cp "README.md" "$DIST_DIR/Documentation/README.md"
+cp "SOURCE.md" "$DIST_DIR/Documentation/SOURCE.md"
+cp "LICENSE" "$DIST_DIR/Documentation/LICENSE"
+cp "PRIVACY.md" "$DIST_DIR/Documentation/PRIVACY.md"
+cp "THIRD_PARTY_NOTICES.md" "$DIST_DIR/Documentation/THIRD_PARTY_NOTICES.md"
+cp "Resources/mlx.metallib.provenance.json" "$DIST_DIR/Documentation/mlx.metallib.provenance.json"
 hdiutil create -volname "A1 Voice" -srcfolder "$DIST_DIR" -ov -format UDZO "$DMG_PATH"
 
 echo "$APP_DIR"
