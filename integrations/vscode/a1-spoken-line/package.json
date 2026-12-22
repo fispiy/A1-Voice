@@ -1,0 +1,23 @@
+{
+  "name": "a1-spoken-line",
+  "displayName": "A1 Spoken Line",
+  "description": "Convert an English command on the current line to code in the active editor language.",
+  "publisher": "a1-local",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onCommand:a1.convertLine"],
+  "contributes": {
+    "commands": [{
+      "command": "a1.convertLine",
+      "title": "A1: Convert Spoken Line",
+      "enablement": "editorTextFocus && !editorReadonly && !terminalFocus && !editorHasMultipleSelections && !editorHasSelection && !inSnippetMode"
+    }],
+    "keybindings": [{
+      "command": "a1.convertLine", "key": "ctrl+alt+l", "mac": "cmd+alt+l",
+      "when": "editorTextFocus && !editorReadonly && !terminalFocus && !editorHasMultipleSelections && !editorHasSelection && !inSnippetMode && editorLangId =~ /^(python|typescript|javascript|javascriptreact|typescriptreact|swift|go|rust)$/"
+    }]
+  },
+  "scripts": { "test": "node --test test.cjs" }
+}

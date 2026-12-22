@@ -114,13 +114,12 @@ private struct HomePage: View {
     @ObservedObject var model: AppModel
     let showShortcuts: () -> Void
     @State private var query = ""
-    @State private var pressing = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if model.canInsert && !model.recordingLocalDraft {
-                    VoiceHero(model: model, pressing: $pressing)
+                    VoiceHero(model: model)
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Dictate in A1").font(.title.bold())
@@ -229,7 +228,6 @@ private struct HomePage: View {
 
 private struct VoiceHero: View {
     @ObservedObject var model: AppModel
-    @Binding var pressing: Bool
 
     private var lead: String {
         switch model.state {
@@ -252,19 +250,11 @@ private struct VoiceHero: View {
                 }
             }
             .foregroundStyle(.white)
-            .contentShape(Rectangle())
-            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: .infinity) { } onPressingChanged: { down in
-                guard model.hotKeyBehavior == .hold else {
-                    if down { model.toggleDictation() }
-                    return
-                }
-                if down && !pressing {
-                    pressing = true
-                    model.dictationHotKeyPressed()
-                } else if !down && pressing {
-                    pressing = false
-                    model.dictationHotKeyReleased()
-                }
+            HStack(spacing: 12) {
+                Button("Record a draft", action: model.toggleLocalDraft)
+                    .disabled(model.state != .idle)
+                Text("Use the shortcut in the app where you want to type.")
+                    .font(.callout).foregroundStyle(.white.opacity(0.85))
             }
 
             VoiceWave(samples: model.meter.samples, active: model.isListening, count: 72)
@@ -489,14 +479,19 @@ private struct StylePage: View {
                         }.buttonStyle(.plain).overlay(alignment: .top) { Divider() }
                     }
                 }
+                SettingSection("English dictation") {
+                    Toggle("Reduce hesitation sounds and repeated starts", isOn: $model.smoothRestarts)
+                    Text("Removes common “uh” and “um” pauses and short restarts such as “I, I think”. Leaves Code style alone.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 SettingSection("Code dictation") {
-                    Toggle("Preview spoken range loops in editors", isOn: $model.codeTemplatesEnabled)
+                    Toggle("Preview spoken code in editors", isOn: $model.codeTemplatesEnabled)
                     Picker("Language", selection: $model.codeLanguage) {
                         ForEach(SourceLanguage.allCases) { language in
                             Text(language.rawValue).tag(language)
                         }
                     }.disabled(!model.codeTemplatesEnabled)
-                    Text("In a Python file, say “for x in range of y” to preview “for x in range(y):”. Use Automatic or Code style.")
+                    Text("In a .py file, try “for x in range of y new line print x”. Say “new line” by itself for a line break. Use Automatic or Code style.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 HStack(alignment: .top, spacing: 28) {
@@ -697,12 +692,14 @@ private struct PreferencesPage: View {
             VStack(alignment: .leading, spacing: 22) {
                 PageTitle("Settings", detail: "A1 stays local and under your control.")
                 SettingSection("Floating control") {
+                    Text("Auto keeps the controls away from your typing area when possible.")
+                        .font(.callout).foregroundStyle(.secondary)
                     HStack(spacing: 14) {
                         ForEach(AppModel.OverlayPlacement.allCases) { placement in
                             Button { model.overlayPlacement = placement } label: {
                                 VStack(spacing: 8) {
                                     RoundedRectangle(cornerRadius: 6).fill(A1Brand.fill).frame(height: 50)
-                                        .overlay(alignment: placement == .bottom ? .bottom : placement == .left ? .leading : .trailing) {
+                                        .overlay(alignment: placement == .auto ? .topTrailing : placement == .bottom ? .bottom : placement == .left ? .leading : .trailing) {
                                             Capsule().fill(A1Brand.ink).frame(width: 28, height: 6).padding(6)
                                         }
                                     Text(placement.title).font(.caption)

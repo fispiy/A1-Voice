@@ -46,6 +46,17 @@ final class DictationPolishTests: XCTestCase {
         XCTAssertTrue(value.needsReview)
     }
 
+    func testGoogleDocsGrammarExampleUsesNaturalEnglish() {
+        let source = "This is me typing on Google Docs. Pretty solid, but there still are some grammatic errors."
+        let result = DictationPolish.polish(
+            raw: source, cleaned: source, english: true, profile: .notes)
+        XCTAssertEqual(
+            result.text,
+            "This is me typing in Google Docs. Pretty solid, but there still are some grammatical errors.")
+        XCTAssertTrue(result.changedGrammar)
+        XCTAssertTrue(result.needsReview)
+    }
+
     func testExactCommandsOnly() {
         XCTAssertEqual(DictationPolish.selectionEdit("Mira 15", command: "All caps."), "MIRA 15")
         XCTAssertEqual(DictationPolish.selectionEdit("I has it.", command: "Fix grammar."), "I have it.")

@@ -17,7 +17,9 @@ public enum DictationPolish {
     private static let agreement = [
         (#"(?m)(^|[.!?][ \t]+)([Ii]) has\b"#, "$1$2 have"),
         (#"(?m)(^|[.!?][ \t]+)([Hh]e|[Ss]he|[Ii]t) (?:don't|don’t)\b"#, "$1$2 doesn’t"),
-        (#"(?m)(^|[.!?][ \t]+)([Tt]hey|[Ww]e|[Yy]ou) was\b"#, "$1$2 were")
+        (#"(?m)(^|[.!?][ \t]+)([Tt]hey|[Ww]e|[Yy]ou) was\b"#, "$1$2 were"),
+        (#"(?i)\bgrammatic(?=[ \t]+(?:errors?|mistakes?)\b)"#, "grammatical"),
+        (#"(?i)\btyping on (Google Docs?)\b"#, "typing in $1")
     ]
 
     public static func polish(raw: String, cleaned: String, english: Bool,

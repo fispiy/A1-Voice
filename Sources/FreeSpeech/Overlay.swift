@@ -43,7 +43,7 @@ final class OverlayController: NSObject {
         let size: NSSize
         switch model.state {
         case .reviewingEdit: size = NSSize(width: 520, height: 430)
-        case .reviewingInsertion: size = NSSize(width: 500, height: 330)
+        case .reviewingInsertion: size = NSSize(width: 394, height: model.reviewHeight)
         case .error, .notice: size = OverlayLayout.statusSize
         case .success: size = OverlayLayout.successSize
         default: size = OverlayLayout.recordingSize
@@ -94,10 +94,18 @@ final class OverlayController: NSObject {
     }
 
     private func position() {
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let target = model.overlayTarget
+        let reference = target.caret ?? target.field
+        let screen = reference.flatMap { rect in
+            NSScreen.screens.first { display in
+                display.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
+            }
+        } ?? NSScreen.main ?? NSScreen.screens.first
         guard let frame = screen?.visibleFrame else { return }
         let origin: NSPoint
         switch model.overlayPlacement {
+        case .auto:
+            origin = target.origin(in: frame, size: window.frame.size)
         case .bottom:
             origin = NSPoint(
                 x: frame.midX - window.frame.width / 2,
@@ -134,37 +142,45 @@ struct VoiceCapsule: View {
     }
 
     private func insertionReview(text: String) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 10) {
-                DestinationAppIcon(
-                    image: model.activeApplicationIcon,
-                    applicationName: model.activeApplication,
-                    size: 28)
-                Text(model.reviewReason ?? "Insert into this page?").font(.title3.weight(.semibold))
-                Spacer()
-                Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                DestinationAppIcon(image: model.activeApplicationIcon,
+                                   applicationName: model.activeApplication, size: 18)
+                Text(model.activeApplication).font(.callout.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 6)
+                Text(model.reviewReason ?? "Confirm destination")
+                    .lineLimit(1).layoutPriority(1)
+                    .font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
-                Text(text).font(.title3).lineSpacing(3).textSelection(.enabled)
+                Text(verbatim: model.codeReview
+                    ? text.replacingOccurrences(of: "\n", with: "↵\n") : text)
+                    .font(model.codeReview ? .system(.body, design: .monospaced) : .body)
+                    .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 120)
-            Text("Check the wording and destination. Save to finish writing in A1.")
-                .font(.callout).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
+            HStack(spacing: 8) {
                 if model.originalForReview != nil {
-                    Button("Use original", action: model.useOriginalForReview)
+                    Button("Original", action: model.useOriginalForReview)
                 }
-                Button("Save draft", action: model.savePendingForLater)
+                Button("Save", action: model.savePendingForLater)
+                    .help("Keep in A1 until quit")
+                Spacer(minLength: 4)
                 Button("Cancel", role: .cancel, action: model.cancelPendingInsertion)
-                Button("Insert", action: model.approvePendingInsertion)
-                    .buttonStyle(.borderedProminent).tint(A1Brand.ink)
+                if model.copyOnlyReview {
+                    Button("Copy", action: model.copyPendingReview)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Insert", action: model.approvePendingInsertion)
+                        .buttonStyle(.borderedProminent)
+                }
             }
+            .controlSize(.small)
         }
-        .padding(24).frame(width: 490, height: 320)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(A1Brand.hairline))
+        .padding(13)
+        .frame(width: 390, height: model.reviewHeight - 4)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 15))
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(A1Brand.hairline))
     }
 
     @ViewBuilder private var compactCapsule: some View {

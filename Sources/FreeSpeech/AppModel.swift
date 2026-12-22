@@ -58,7 +58,7 @@ final class AppModel: ObservableObject {
         var title: String { self == .toggle ? "Press to start/stop" : "Hold to talk" }
     }
     enum OverlayPlacement: String, CaseIterable, Identifiable {
-        case bottom, left, right
+        case auto, bottom, left, right
         var id: String { rawValue }
         var title: String { rawValue.capitalized }
     }
@@ -83,6 +83,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var pendingEditReplacement: String?
     @Published private(set) var pendingInsertionText: String?
     @Published private(set) var reviewReason: String?
+    @Published private(set) var codeReview = false
+    @Published private(set) var copyOnlyReview = false
+    var reviewHeight: CGFloat {
+        let text = pendingInsertionText ?? ""
+        return text.count <= 54 && !text.contains("\n") ? 118 : 190
+    }
     @Published private(set) var originalForReview: String?
     @Published private(set) var hotKeyRegistrationError: String?
     @Published private(set) var dictationHotKeyError: String?
@@ -99,6 +105,9 @@ final class AppModel: ObservableObject {
     @Published var codeLanguage = SourceLanguage(
         rawValue: UserDefaults.standard.string(forKey: "sourceLanguage") ?? "") ?? .automatic {
         didSet { UserDefaults.standard.set(codeLanguage.rawValue, forKey: "sourceLanguage") }
+    }
+    @Published var smoothRestarts = UserDefaults.standard.object(forKey: "smoothRestarts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(smoothRestarts, forKey: "smoothRestarts") }
     }
     @Published var codeTemplatesEnabled = UserDefaults.standard.object(forKey: "codeTemplates") as? Bool ?? true {
         didSet { UserDefaults.standard.set(codeTemplatesEnabled, forKey: "codeTemplates") }
@@ -145,7 +154,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var overlayPlacement: OverlayPlacement = OverlayPlacement(
-        rawValue: UserDefaults.standard.string(forKey: "overlayPlacement") ?? "") ?? .bottom {
+        rawValue: UserDefaults.standard.string(forKey: "overlayPlacement") ?? "") ?? .auto {
             didSet {
                 UserDefaults.standard.set(overlayPlacement.rawValue, forKey: "overlayPlacement")
                 overlay?.reposition()
@@ -185,6 +194,9 @@ final class AppModel: ObservableObject {
     private var historyStore: LocalHistoryStore?
     private var historyLoaded = false
     private var snapshot: AppContextSnapshot?
+    var overlayTarget: OverlayTarget {
+        snapshot?.overlayTarget ?? OverlayTarget(field: nil, caret: nil)
+    }
     private var mode: Mode = .dictation
     private var activeSessionID: UUID?
     private var holdSessionID: UUID?
@@ -459,29 +471,30 @@ final class AppModel: ObservableObject {
                 detectedLanguageLabel = Self.languageLabel(for: transcription)
                 lastRawTranscript = raw
                 liveTranscript = raw
-                // Code templates consume the exact ASR result, before prose processing.
-                // A missing or weak target never receives generated source.
+                // Route code before prose normalization. Commands may be whitespace-only.
                 if requestedMode == .dictation, let originalSnapshot,
                    codeTemplatesEnabled, selectedProfile == .automatic || selectedProfile == .code,
                    SourceLanguage.isEditor(originalSnapshot.bundleIdentifier),
                    speechLanguage == .automatic || speechLanguage == .english,
-                   SourceLanguage.python.loop(raw) != nil {
+                   SourceLanguage.python.command(raw) != nil {
                     performanceTrace?.mark(.cleanupSkipped)
-                    guard originalSnapshot.canPreviewCode,
-                          let language = SourceLanguage.detect(
+                    guard let language = SourceLanguage.detect(
                             bundle: originalSnapshot.bundleIdentifier,
                             document: originalSnapshot.documentIdentifier,
                             title: originalSnapshot.windowTitle,
                             preference: codeLanguage),
-                          let snippet = language.loop(raw) else {
-                        holdDraft(raw, outcome: .held, reason: "Check editor and language in Style",
+                          let snippet = language.command(
+                            raw, preceding: originalSnapshot.contextBefore) else {
+                        holdDraft(raw, outcome: .held, reason: "Choose the source language in Style",
                                   snapshot: originalSnapshot)
                         showNotice("Check source file in A1")
                         return
                     }
                     lastFinalTranscript = snippet
                     liveTranscript = snippet
-                    reviewReason = "Review " + language.rawValue + " loop"
+                    codeReview = true
+                    copyOnlyReview = !originalSnapshot.canPreviewCode || !originalSnapshot.editorControl
+                    reviewReason = language.rawValue + (copyOnlyReview ? " · Copy only" : "")
                     originalForReview = raw
                     pendingInsertionText = snippet
                     pendingInsertionSnapshot = originalSnapshot
@@ -543,8 +556,13 @@ final class AppModel: ObservableObject {
                     }
                 }
                 guard !Task.isCancelled, activeSessionID == id else { return }
+                let prose = smoothRestarts && requestedMode != .edit
+                    ? SpeechRestarts.clean(
+                        output, english: transcription.allowsEnglishCleanup,
+                        profile: resolvedProfile)
+                    : output
                 if requestedMode == .localDraft {
-                    let result = DictationPolish.polish(raw: raw, cleaned: output,
+                    let result = DictationPolish.polish(raw: raw, cleaned: prose,
                         english: transcription.allowsEnglishCleanup, profile: resolvedProfile)
                     saveLocalDraft(result.text, reason: result.needsReview
                         ? "Check the wording before copying" : "Edit here, then copy")
@@ -554,7 +572,7 @@ final class AppModel: ObservableObject {
                 if requestedMode == .edit {
                     await finish(output, sessionID: id, snapshot: originalSnapshot, mode: requestedMode)
                 } else {
-                    let polished = DictationPolish.polish(raw: raw, cleaned: output,
+                    let polished = DictationPolish.polish(raw: raw, cleaned: prose,
                         english: transcription.allowsEnglishCleanup, profile: resolvedProfile)
                     await finish(polished.text, sessionID: id, snapshot: originalSnapshot,
                                  mode: requestedMode, review: polished)
@@ -657,7 +675,9 @@ final class AppModel: ObservableObject {
         guard state == .reviewingInsertion, let originalForReview else { return }
         pendingInsertionText = originalForReview
         self.originalForReview = nil
-        reviewReason = "Original wording"
+        codeReview = false
+        reviewReason = copyOnlyReview ? "Original · Copy only" : "Original wording"
+        overlay?.show()
     }
 
     func savePendingForLater() {
@@ -672,7 +692,19 @@ final class AppModel: ObservableObject {
         Task { await approvePendingInsertionNow() }
     }
 
+    func copyPendingReview() {
+        guard state == .reviewingInsertion, copyOnlyReview,
+              let text = pendingInsertionText else { return }
+        guard copy(text) else {
+            reviewReason = "Copy failed · Try again"
+            return
+        }
+        clearPendingInsertion()
+        showNotice("Copied")
+    }
+
     private func approvePendingInsertionNow() async {
+        guard !copyOnlyReview else { return }
         guard state == .reviewingInsertion, let text = pendingInsertionText,
               let original = pendingInsertionSnapshot, let id = activeSessionID else { return }
         performanceTrace?.mark(.targetValidationStarted)
@@ -819,7 +851,17 @@ final class AppModel: ObservableObject {
         return state == .success
     }
 
-    private func start(_ requestedMode: Mode) {
+    private func start(_ intent: Mode) {
+        // A click inside A1 cannot identify a previously focused external editor.
+        let front = NSWorkspace.shared.frontmostApplication
+        let ownApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            || (front?.bundleIdentifier != nil
+                && front?.bundleIdentifier == Bundle.main.bundleIdentifier)
+        if ownApp && intent == .edit {
+            showNotice("Select text in another app")
+            return
+        }
+        let requestedMode: Mode = ownApp && intent == .dictation ? .localDraft : intent
         performanceTrace = requestedMode == .localDraft ? nil : PipelineTrace()
         performanceTrace?.mark(.shortcutDown)
         cancelDelayedUI()
@@ -833,7 +875,7 @@ final class AppModel: ObservableObject {
         if requestedMode == .edit { performanceTrace?.mark(.editingSelection) }
         mode = requestedMode
         state = .starting
-        overlay?.show()
+        // Capture the destination before presenting any A1 window.
         if requestedMode == .localDraft {
             // No external destination exists for a manually started in-app draft.
             // A permission change during recording cannot upgrade this to auto-insert.
@@ -843,7 +885,13 @@ final class AppModel: ObservableObject {
         } else {
             refreshInsertionAccess()
             guard canInsert else { showNotice("Open A1 to record a draft"); return }
-            snapshot = contextService.capture()
+            let target = contextService.capture()
+            guard target.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  target.bundleIdentifier != Bundle.main.bundleIdentifier else {
+                showNotice("Focus the destination first")
+                return
+            }
+            snapshot = target
             activeApplication = snapshot?.applicationName ?? "Unknown app"
             activeApplicationIcon = snapshot?.applicationIcon
             guard snapshot?.isSecure != true else { showNotice("A1 is unavailable in secure fields"); return }
@@ -867,6 +915,7 @@ final class AppModel: ObservableObject {
             if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { showNotice("Select text to edit first"); return }
         }
         activeSessionID = UUID()
+        overlay?.show()
         liveTranscript = ""; meter.stop()
         do {
             try capture.start()
@@ -970,6 +1019,8 @@ final class AppModel: ObservableObject {
             }
             originalForReview = review?.needsReview == true && final != lastRawTranscript
                 ? lastRawTranscript : nil
+            copyOnlyReview = snapshot.selectedRange == nil
+            if copyOnlyReview { reviewReason = "Unverified field · Copy only" }
             pendingInsertionText = final
             pendingInsertionSnapshot = snapshot
             state = .reviewingInsertion
@@ -1051,6 +1102,8 @@ final class AppModel: ObservableObject {
     }
 
     private func clearPendingInsertion() {
+        codeReview = false
+        copyOnlyReview = false
         reviewReason = nil
         originalForReview = nil
         pendingInsertionText = nil

@@ -38,6 +38,12 @@ Secure fields and terminals are blocked. Some editors use the system clipboard. 
 
 </details>
 
+## Focus-aware dictation
+
+The default **Auto** floating-control position avoids the active field and caret when macOS exposes their bounds. A1 captures the destination before showing its overlay, refuses to insert into itself, and uses a compact copy-only review when a field cannot be revalidated safely.
+
+In a supported source editor, short commands bypass prose cleanup. For example, say “for x in range of y, new line, print x” in a Python file to preview a two-line loop. The optional local [VS Code fallback](integrations/vscode/a1-spoken-line) converts a command already inserted as English using the editor's actual language and indentation.
+
 ## Dictating code from a source build
 
 In a supported editor with a visible Python filename, say “for x in range of y.” Review `for x in range(y):` before inserting. If A1 cannot verify the editor or infer the language, it keeps a draft. Choose a language for an untitled file in **Style**. These templates create loop headers only. They never execute code.
@@ -87,7 +93,7 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 ## Project status
 
-- The 0.3.6 source passes 123 automated tests. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
+- The 0.3.7 source passes 135 Swift tests and 23 VS Code integration tests. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
 - The 151-clip diagnostic and checked result files are committed for review.
 - Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 

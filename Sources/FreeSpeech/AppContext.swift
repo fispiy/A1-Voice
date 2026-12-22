@@ -8,6 +8,8 @@ struct TextRange: Equatable {
 }
 
 struct AppContextSnapshot {
+    let editorControl: Bool
+    let overlayTarget: OverlayTarget
     let applicationName: String
     let applicationIcon: NSImage?
     let bundleIdentifier: String
@@ -116,7 +118,11 @@ final class AppContextService {
         let windowTitle = readable ? Self.stringAttribute(kAXTitleAttribute, from: window) : nil
         let documentIdentifier = readable ? Self.stringAttribute(kAXDocumentAttribute, from: window) : nil
 
+        let editorControl = readable && Self.isEditorControl(
+            application: bundle, role: role, element: targetElement)
         return AppContextSnapshot(
+            editorControl: editorControl,
+            overlayTarget: Self.overlayTarget(element: readable ? targetElement : nil, range: range),
             applicationName: appName,
             applicationIcon: application?.icon,
             bundleIdentifier: bundle,
@@ -179,6 +185,10 @@ final class AppContextService {
         }
         guard role == original.role, subrole == original.subrole else {
             return .held("The destination control type changed")
+        }
+        if original.editorControl && !Self.isEditorControl(
+            application: original.bundleIdentifier, role: role, element: currentElement) {
+            return .held("Editor focus changed")
         }
         let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement)
         if let originalWindow = original.windowElement {
@@ -376,6 +386,57 @@ final class AppContextService {
         return unsafeBitCast(value, to: AXUIElement.self)
     }
 
+    // A source tab can stay visible while focus is in VS Code chat or the terminal.
+    // Never treat a title alone as proof that generated code can be delivered.
+    private static func isEditorControl(application: String, role: String, element: AXUIElement?) -> Bool {
+        guard SourceLanguage.isEditor(application), role == "AXTextArea", let element else { return false }
+        let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXIdentifierAttribute]
+            .compactMap { stringAttribute($0, from: element) }
+            .joined(separator: " ")
+            .lowercased()
+        return EditorEvidence.accepts(labels)
+    }
+
+    private static func overlayTarget(element: AXUIElement?, range: TextRange?) -> OverlayTarget {
+        guard let element, let top = NSScreen.screens.first?.frame.maxY else {
+            return OverlayTarget(field: nil, caret: nil)
+        }
+        func read(_ key: String, _ type: AXValueType) -> AXValue? {
+            var raw: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, key as CFString, &raw) == .success,
+                  let raw, CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+            let value = unsafeBitCast(raw, to: AXValue.self)
+            return AXValueGetType(value) == type ? value : nil
+        }
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        var field: CGRect?
+        if let position = read(kAXPositionAttribute, .cgPoint),
+           let dimensions = read(kAXSizeAttribute, .cgSize),
+           AXValueGetValue(position, .cgPoint, &origin),
+           AXValueGetValue(dimensions, .cgSize, &size) {
+            field = OverlayTarget.convert(CGRect(origin: origin, size: size), primaryTop: top)
+        }
+        var caret: CGRect?
+        if let range, range.location >= 0 {
+            var selected = CFRange(location: range.location, length: 0)
+            var raw: CFTypeRef?
+            if let parameter = AXValueCreate(.cfRange, &selected),
+               AXUIElementCopyParameterizedAttributeValue(
+                    element, kAXBoundsForRangeParameterizedAttribute as CFString,
+                    parameter, &raw) == .success,
+               let raw, CFGetTypeID(raw) == AXValueGetTypeID() {
+                let value = unsafeBitCast(raw, to: AXValue.self)
+                var rect = CGRect.zero
+                if AXValueGetType(value) == .cgRect,
+                   AXValueGetValue(value, .cgRect, &rect) {
+                    caret = OverlayTarget.convert(rect, primaryTop: top)
+                }
+            }
+        }
+        return OverlayTarget(field: field, caret: caret)
+    }
+
     private static func rangeAttribute(_ key: String, from element: AXUIElement?) -> TextRange? {
         guard let element else { return nil }
         var value: CFTypeRef?
@@ -549,6 +610,15 @@ enum PasteDeliveryGate {
         case "AXGroup": return hasRange
         default: return false
         }
+    }
+}
+
+enum EditorEvidence {
+    static func accepts(_ labels: String) -> Bool {
+        let text = labels.lowercased()
+        let rejected = ["terminal", "debug", "console", "search", "find", "chat", "input box", "output", "replace"]
+        let accepted = ["editor content", "code editor", "source editor", "sourceeditor", "monaco-editor"]
+        return !rejected.contains(where: text.contains) && accepted.contains(where: text.contains)
     }
 }
 
