@@ -43,7 +43,8 @@ public enum TranscriptCleaner {
             (#"(?i)\bi\s*pad\b"#, "iPad"),
             (#"(?i)\bx\s*code\b"#, "Xcode"),
             (#"(?i)\bvs\s*code\b"#, "VS Code"),
-            (#"(?i)\ba\s*1\s+voice\b"#, "A1 Voice")
+            (#"(?i)\ba\s*(?:1|one)\s+voice\b"#, "A1 Voice"),
+            (#"(?i)\ba\s*(?:1|one)\s+app\b"#, "A1 app")
         ]
         for (pattern, replacement) in canonicalNames {
             text = text.replacingOccurrences(

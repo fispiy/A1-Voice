@@ -17,6 +17,12 @@ final class TranscriptCleanerTests: XCTestCase {
         XCTAssertEqual(
             TranscriptCleaner.clean("Use Open AI in X code on my i phone."),
             "Use OpenAI in Xcode on my iPhone.")
+        XCTAssertEqual(
+            TranscriptCleaner.clean("Today I'm using A One voice to show this."),
+            "Today I'm using A1 Voice to show this.")
+        XCTAssertEqual(TranscriptCleaner.clean("Open the A One app."), "Open the A1 app.")
+        XCTAssertEqual(TranscriptCleaner.clean("I need a one-time fee."), "I need a one-time fee.")
+        XCTAssertEqual(TranscriptCleaner.clean("I need a one."), "I need a one.")
     }
 
     func testNewParagraph() {
@@ -55,6 +61,16 @@ final class TranscriptCleanerTests: XCTestCase {
                 appName: "Safari", bundle: "com.apple.Safari",
                 windowTitle: "General | Slack", documentIdentifier: "https://app.slack.com/client/team/channel"),
             .message)
+        XCTAssertEqual(
+            WritingProfile.suggested(
+                appName: "Google Chrome", bundle: "com.google.Chrome",
+                windowTitle: "New message - Outlook", documentIdentifier: "https://outlook.office.com/mail/deeplink/compose"),
+            .email)
+        XCTAssertEqual(
+            WritingProfile.suggested(
+                appName: "Safari", bundle: "com.apple.Safari",
+                windowTitle: "Compose - Proton Mail", documentIdentifier: "https://mail.proton.me/u/0/inbox"),
+            .email)
         XCTAssertEqual(WritingProfile.suggested(appName: "Preview", bundle: "com.apple.Preview"), .general)
     }
 }

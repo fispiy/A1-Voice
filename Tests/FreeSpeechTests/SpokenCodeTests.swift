@@ -43,4 +43,53 @@ final class SpokenCodeTests: XCTestCase {
             XCTAssertNil(SourceLanguage.python.loop(line), line)
         }
     }
+
+    func testPythonAssignmentsAndCollectionsFromNaturalSpeech() {
+        XCTAssertEqual(SourceLanguage.python.command("list equals one two three four five."),
+                       "list = [1, 2, 3, 4, 5]")
+        XCTAssertEqual(SourceLanguage.python.command("count equals five"), "count = 5")
+        XCTAssertEqual(SourceLanguage.python.command("user names equals list Alice Bob"),
+                       "user_names = [Alice, Bob]")
+        XCTAssertEqual(SourceLanguage.python.command("message equals quote hello world"),
+                       "message = \"hello world\"")
+        XCTAssertEqual(SourceLanguage.python.command("enabled equals true"), "enabled = True")
+    }
+
+    func testCommonStructuralCommands() {
+        XCTAssertEqual(SourceLanguage.python.command("return result"), "return result")
+        XCTAssertEqual(SourceLanguage.python.command("import math"), "import math")
+        XCTAssertEqual(SourceLanguage.python.command("from math import sqrt"), "from math import sqrt")
+        XCTAssertEqual(SourceLanguage.python.command("function greet with name and age"),
+                       "def greet(name, age):")
+        XCTAssertEqual(SourceLanguage.python.command("call greet with name five"), "greet(name, 5)")
+    }
+
+    func testLanguageSpecificCollectionSyntax() {
+        XCTAssertEqual(SourceLanguage.javascript.command("const values equals one two three"),
+                       "const values = [1, 2, 3];")
+        XCTAssertEqual(SourceLanguage.rust.command("let values equals one two three"),
+                       "let values = vec![1, 2, 3];")
+        XCTAssertEqual(SourceLanguage.go.command("var values equals one two three"),
+                       "values := []int{1, 2, 3}")
+    }
+
+    func testOperatorsConditionsAndComments() {
+        XCTAssertEqual(SourceLanguage.python.command("total equals subtotal plus tax"),
+                       "total = subtotal + tax")
+        XCTAssertEqual(SourceLanguage.python.command("if count greater than five"),
+                       "if count > 5:")
+        XCTAssertEqual(SourceLanguage.javascript.command("while count less than ten"),
+                       "while count < 10 {")
+        XCTAssertEqual(SourceLanguage.python.command("comment validate the response"),
+                       "# validate the response")
+        XCTAssertEqual(SourceLanguage.typescript.command("todo handle empty input"),
+                       "// TODO: handle empty input")
+    }
+
+    func testSpokenCodeGrammarRejectsAmbiguousProse() {
+        for phrase in ["This list equals one two three", "list is useful", "return home tomorrow",
+                       "call me with an update", "function of the system"] {
+            XCTAssertNil(SourceLanguage.python.command(phrase), phrase)
+        }
+    }
 }
