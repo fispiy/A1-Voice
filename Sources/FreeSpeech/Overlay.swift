@@ -125,7 +125,11 @@ struct VoiceCapsule: View {
 
     private func insertionReview(text: String) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
+            HStack(spacing: 10) {
+                DestinationAppIcon(
+                    image: model.activeApplicationIcon,
+                    applicationName: model.activeApplication,
+                    size: 28)
                 Text("Insert into this page?").font(.title3.weight(.semibold))
                 Spacer()
                 Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
@@ -150,7 +154,10 @@ struct VoiceCapsule: View {
         if case .error(let message) = model.state {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "exclamationmark.circle")
+                    DestinationAppIcon(
+                        image: model.activeApplicationIcon,
+                        applicationName: model.activeApplication,
+                        size: 28)
                     ScrollView { Text(message).frame(maxWidth: .infinity, alignment: .leading) }
                 }
                 if let draft = model.pendingDraft, model.errorShowsDraftActions {
@@ -165,7 +172,10 @@ struct VoiceCapsule: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         } else if case .notice(let message) = model.state {
             HStack(spacing: 10) {
-                Image(systemName: "text.cursor")
+                DestinationAppIcon(
+                    image: model.activeApplicationIcon,
+                    applicationName: model.activeApplication,
+                    size: 28)
                 Text(message).font(.system(size: 15, weight: .semibold)).lineLimit(1)
             }
             .foregroundStyle(.white).padding(.horizontal, 18)
@@ -173,13 +183,28 @@ struct VoiceCapsule: View {
         } else {
             HStack(spacing: 12) {
                 if model.state == .success {
+                    DestinationAppIcon(
+                        image: model.activeApplicationIcon,
+                        applicationName: model.activeApplication,
+                        size: 28)
                     Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
                     Text("Inserted").font(.system(size: 15, weight: .semibold))
                 } else {
                     Button(action: model.cancelDictation) {
-                        Image(systemName: "xmark").frame(width: 40, height: 40)
-                            .background(Color.white.opacity(0.11), in: Circle())
-                    }.accessibilityLabel("Cancel dictation")
+                        DestinationAppIcon(
+                            image: model.activeApplicationIcon,
+                            applicationName: model.activeApplication,
+                            size: 36)
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 7, weight: .bold))
+                                    .foregroundStyle(A1Brand.ink)
+                                    .frame(width: 13, height: 13)
+                                    .background(.white, in: Circle())
+                            }
+                    }
+                    .accessibilityLabel("Cancel dictation")
+                    .help("Cancel dictation")
                     if model.isListening {
                         LevelMeter(meter: model.meter).frame(maxWidth: .infinity, maxHeight: 40)
                         Button(action: model.stopDictation) {
@@ -203,7 +228,11 @@ struct VoiceCapsule: View {
 
     private func editReview(original: String, replacement: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            HStack(spacing: 10) {
+                DestinationAppIcon(
+                    image: model.activeApplicationIcon,
+                    applicationName: model.activeApplication,
+                    size: 28)
                 Text("Replace selected text?").font(.title3.weight(.semibold))
                 Spacer()
                 Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
@@ -253,6 +282,32 @@ struct VoiceCapsule: View {
         if model.state == .starting || model.state == .preparingEditor || model.state == .transcribing
             || model.state == .cleaning || model.state == .editing { return "ellipsis" }
         return "checkmark"
+    }
+}
+
+private struct DestinationAppIcon: View {
+    let image: NSImage?
+    let applicationName: String
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } else {
+                Image(systemName: "app.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .padding(size * 0.2)
+                    .foregroundStyle(.secondary)
+                    .background(Color.white.opacity(0.12))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+        .accessibilityLabel("\(applicationName) app")
     }
 }
 

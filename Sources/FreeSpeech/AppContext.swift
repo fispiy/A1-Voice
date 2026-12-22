@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 struct TextRange: Equatable {
     let location: Int
@@ -8,6 +9,7 @@ struct TextRange: Equatable {
 
 struct AppContextSnapshot {
     let applicationName: String
+    let applicationIcon: NSImage?
     let bundleIdentifier: String
     let processIdentifier: pid_t
     let focusedProcessIdentifier: pid_t
@@ -24,6 +26,7 @@ struct AppContextSnapshot {
     let isTerminal: Bool
     let requiresExplicitInsertionReview: Bool
     let isReadableTarget: Bool
+    let allowsApplicationPaste: Bool
     let allowsGuardedPaste: Bool
     let suggestedProfile: WritingProfile
     fileprivate let focusedElement: AXUIElement?
@@ -63,7 +66,6 @@ final class AppContextService {
             role: role,
             subrole: subrole,
             hasElectronFramework: electronFramework.map(FileManager.default.fileExists) ?? false)
-        let classificationSucceeded = element != nil && roleValue != nil
         var initialPID: pid_t = 0
         let resolvedElementProcess = element != nil
             && AXUIElementGetPid(element!, &initialPID) == .success
@@ -77,26 +79,41 @@ final class AppContextService {
             focusedBundleIdentifier: elementApplication?.bundleIdentifier,
             focusedBundlePath: elementApplication?.bundleURL?.path)
         let secure = protectedApp || Self.isSecure(role: role, subrole: subrole)
+            || IsSecureEventInputEnabled()
+        let allowsApplicationPaste = DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
+            appName: appName, bundleIdentifier: bundle,
+            isSecure: secure, isTerminal: isTerminal)
+        // Some native, web and Electron editors retain keyboard focus without a usable AX
+        // text element. The user's explicit shortcut may still use the front app's standard
+        // paste command; secure fields, password managers and terminals remain excluded.
+        let classificationSucceeded = (element != nil && roleValue != nil)
+            || allowsApplicationPaste
+        let applicationOnlyFocus = allowsApplicationPaste
+            && (!resolvedElementProcess || !pidMatches)
+        let targetElement = applicationOnlyFocus ? nil : element
+        let ownedDestination = pidMatches || applicationOnlyFocus
         // Classification and app exclusion happen before any selection content is read.
-        let readable = classificationSucceeded && pidMatches && !secure && !isTerminal
+        let readable = classificationSucceeded && ownedDestination && !secure && !isTerminal
         let allowsGuardedPaste = readable && DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: appName, bundleIdentifier: bundle, role: role, subrole: subrole)
-        let range = readable ? Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: element) : nil
+        let range = readable ? Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: targetElement) : nil
         let selected = readable && (range?.length ?? 0) > 0
-            ? (Self.stringAttribute(kAXSelectedTextAttribute, from: element) ?? "") : ""
-        let window = readable ? Self.elementAttribute(kAXWindowAttribute, from: element) : nil
-        let count = readable ? Self.intAttribute(kAXNumberOfCharactersAttribute, from: element) : nil
-        let context = Self.context(around: range, characterCount: count, element: element)
+            ? (Self.stringAttribute(kAXSelectedTextAttribute, from: targetElement) ?? "") : ""
+        let window = readable ? Self.elementAttribute(kAXWindowAttribute, from: targetElement) : nil
+        let count = readable ? Self.intAttribute(kAXNumberOfCharactersAttribute, from: targetElement) : nil
+        let context = Self.context(around: range, characterCount: count, element: targetElement)
 
         return AppContextSnapshot(
             applicationName: appName,
+            applicationIcon: application?.icon,
             bundleIdentifier: bundle,
             processIdentifier: application?.processIdentifier ?? 0,
-            focusedProcessIdentifier: initialPID,
+            focusedProcessIdentifier: applicationOnlyFocus
+                ? (application?.processIdentifier ?? 0) : initialPID,
             role: role,
             selectedText: selected,
             selectedRange: range,
-            elementIdentifier: readable ? Self.stringAttribute(kAXIdentifierAttribute, from: element) : nil,
+            elementIdentifier: readable ? Self.stringAttribute(kAXIdentifierAttribute, from: targetElement) : nil,
             windowTitle: readable ? Self.stringAttribute(kAXTitleAttribute, from: window) : nil,
             documentIdentifier: readable ? Self.stringAttribute(kAXDocumentAttribute, from: window) : nil,
             characterCount: count,
@@ -106,9 +123,10 @@ final class AppContextService {
             isTerminal: isTerminal,
             requiresExplicitInsertionReview: requiresReview,
             isReadableTarget: readable,
+            allowsApplicationPaste: allowsApplicationPaste,
             allowsGuardedPaste: allowsGuardedPaste,
             suggestedProfile: WritingProfile.suggested(appName: appName, bundle: bundle),
-            focusedElement: element,
+            focusedElement: targetElement,
             windowElement: window)
     }
 
@@ -124,8 +142,15 @@ final class AppContextService {
               app.bundleIdentifier == original.bundleIdentifier else {
             return .held("The destination application changed")
         }
-        guard let originalElement = original.focusedElement,
-              let currentElement = Self.focusedElement(),
+        guard let originalElement = original.focusedElement else {
+            guard !editing, original.allowsGuardedPaste,
+                  original.allowsApplicationPaste else {
+                return .held("The focused text field changed")
+            }
+            return Self.guardedPaste(
+                text, into: original, focusedElement: nil, trace: trace)
+        }
+        guard let currentElement = Self.focusedElement(),
               CFEqual(originalElement, currentElement) else {
             return .held("The focused text field changed")
         }
@@ -237,7 +262,8 @@ final class AppContextService {
     /// exposing AXSelectedTextRange. For those explicitly classified destinations, paste is
     /// safer than replacing AXValue: it preserves the editor's own Markdown and undo model.
     private static func guardedPaste(
-        _ text: String, into original: AppContextSnapshot, focusedElement originalFocusedElement: AXUIElement, trace: PipelineTrace?
+        _ text: String, into original: AppContextSnapshot,
+        focusedElement originalFocusedElement: AXUIElement?, trace: PipelineTrace?
     ) -> InsertionResult {
         let pasteboard = NSPasteboard.general
         let savedItems = pasteboard.pasteboardItems?.map(PasteboardItemSnapshot.init)
@@ -262,7 +288,7 @@ final class AppContextService {
         keyUp.flags = .maskCommand
         guard pasteboard.changeCount == a1ChangeCount,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == original.processIdentifier,
-              let focused = focusedElement(), CFEqual(focused, originalFocusedElement) else {
+              focusStillMatches(originalFocusedElement) else {
             return .held("The field or clipboard changed before pasting")
         }
         trace?.mark(.pasteAttempted)
@@ -274,11 +300,16 @@ final class AppContextService {
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.30))
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier == original.processIdentifier,
-              let currentElement = focusedElement(),
-              CFEqual(currentElement, originalFocusedElement) else {
+              focusStillMatches(originalFocusedElement) else {
             return .uncertain("The destination changed during paste")
         }
         return .insertedUnverified
+    }
+
+    private static func focusStillMatches(_ original: AXUIElement?) -> Bool {
+        guard let original else { return true }
+        guard let current = focusedElement() else { return false }
+        return CFEqual(current, original)
     }
 
     private static func restorePasteboard(
@@ -401,6 +432,16 @@ enum DestinationRiskClassifier {
 }
 
 enum DestinationCapabilityClassifier {
+    /// Compatibility delivery follows the frontmost application's normal paste command
+    /// when macOS does not expose a conventional AX text element. It is never enabled for
+    /// an unknown app, a detected secure destination, a password manager, or a terminal.
+    static func allowsApplicationOnlyPaste(
+        appName: String, bundleIdentifier: String, isSecure: Bool, isTerminal: Bool
+    ) -> Bool {
+        guard !isSecure, !isTerminal else { return false }
+        return !bundleIdentifier.isEmpty || appName != "Unknown app"
+    }
+
     /// Keep fallback scope deliberately narrow until each application's undo and focus
     /// behavior has been exercised. Password controls are excluded before this is called.
     static func allowsGuardedPaste(
@@ -410,17 +451,10 @@ enum DestinationCapabilityClassifier {
         guard !accessibilityRole.contains("secure"), !accessibilityRole.contains("password") else {
             return false
         }
-        let identity = "\(appName) \(bundleIdentifier)".lowercased()
-        if !accessibilityRole.isEmpty,
-           identity.contains("codex") || identity.contains("com.openai.codex") {
-            return true
-        }
-        // A page, group, or static label is readable but not necessarily editable. Requiring
-        // a text-control role prevents an accidental shortcut press over ordinary content
-        // from starting a recording. Known Electron editors such as Codex are handled by
-        // the explicit identity exception above.
-        let editableRoles = ["textfield", "textarea", "searchfield", "combobox"]
-        return editableRoles.contains(where: accessibilityRole.contains)
+        // If no editable control is focused, Command-V is a harmless no-op in ordinary
+        // applications. The unverified result remains recoverable instead of becoming an
+        // error, which lets custom editors work without app-specific role allowlists.
+        return !bundleIdentifier.isEmpty || appName != "Unknown app"
     }
 
     /// Web rich-text editors (including Claude's Chromium editor) can report a successful
@@ -436,7 +470,8 @@ enum DestinationCapabilityClassifier {
         let identity = "\(appName) \(bundleIdentifier)".lowercased()
         let browserTokens = [
             "google chrome", "com.google.chrome", "chromium", "safari", "com.apple.safari",
-            "firefox", "edge", "brave", "opera", "vivaldi", "orion", "arc", "dia"
+            "firefox", "edge", "brave", "opera", "vivaldi", "orion", "arc", "dia",
+            "codex", "chatgpt", "claude", "slack", "discord", "notion", "vscode"
         ]
         return browserTokens.contains(where: identity.contains)
             || accessibilityRole.contains("webarea")

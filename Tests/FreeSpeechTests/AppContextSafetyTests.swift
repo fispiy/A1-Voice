@@ -27,18 +27,36 @@ final class AppContextSafetyTests: XCTestCase {
         XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Notes", bundleIdentifier: "com.apple.Notes",
             role: "AXTextArea", subrole: ""))
-        XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Preview", bundleIdentifier: "com.apple.Preview",
             role: "AXButton", subrole: ""))
-        XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Google Chrome", bundleIdentifier: "com.google.Chrome",
             role: "AXWebArea", subrole: ""))
-        XCTAssertFalse(DestinationCapabilityClassifier.allowsGuardedPaste(
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Safari", bundleIdentifier: "com.apple.Safari",
             role: "AXStaticText", subrole: ""))
         XCTAssertTrue(DestinationCapabilityClassifier.allowsGuardedPaste(
             appName: "Codex", bundleIdentifier: "com.openai.codex",
             role: "AXUnknownEditor", subrole: ""))
+    }
+
+    func testApplicationOnlyPasteSupportsAppsButBlocksSensitiveDestinations() {
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
+            appName: "ChatGPT", bundleIdentifier: "com.openai.codex",
+            isSecure: false, isTerminal: false))
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
+            appName: "Google Chrome", bundleIdentifier: "com.google.Chrome",
+            isSecure: false, isTerminal: false))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
+            appName: "Bitwarden", bundleIdentifier: "com.bitwarden.desktop",
+            isSecure: true, isTerminal: false))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
+            appName: "Terminal", bundleIdentifier: "com.apple.Terminal",
+            isSecure: false, isTerminal: true))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
+            appName: "Unknown app", bundleIdentifier: "",
+            isSecure: false, isTerminal: false))
     }
 
     func testRendererOwnershipRequiresSameApplicationIdentity() {

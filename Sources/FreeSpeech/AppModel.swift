@@ -38,6 +38,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var cleanupPack: PackState = .notInstalled
     @Published private(set) var creatorPack: PackState = .notInstalled
     @Published private(set) var activeApplication = "No app selected"
+    @Published private(set) var activeApplicationIcon: NSImage?
     @Published private(set) var heldDrafts = DraftShelf<PendingDraft>()
     var pendingDraft: PendingDraft? { heldDrafts.items.first }
     @Published private(set) var recentUnverified: PendingDraft?
@@ -563,6 +564,8 @@ final class AppModel: ObservableObject {
         state = .starting
         overlay?.show()
         snapshot = contextService.capture()
+        activeApplication = snapshot?.applicationName ?? "Unknown app"
+        activeApplicationIcon = snapshot?.applicationIcon
         guard snapshot?.isSecure != true else { showNotice("A1 is unavailable in secure fields"); return }
         guard snapshot?.isTerminal != true else { showNotice("A1 is unavailable in terminals"); return }
         guard snapshot?.isReadableTarget == true else {
@@ -583,7 +586,6 @@ final class AppModel: ObservableObject {
         }
         if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { showNotice("Select text to edit first"); return }
         activeSessionID = UUID()
-        activeApplication = snapshot?.applicationName ?? "Unknown app"
         liveTranscript = ""; meter.stop()
         do {
             try capture.start()
