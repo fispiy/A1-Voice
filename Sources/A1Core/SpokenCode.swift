@@ -169,8 +169,10 @@ public extension SourceLanguage {
         }
         guard let parsedName = identifier(left) else { return nil }
         let name = Self.normalizedBindingName(parsedName)
-        let dictionaryHint = name.lowercased().hasPrefix("dictionary_")
-            || name.lowercased().hasPrefix("dict_")
+        let normalizedName = name.lowercased()
+        let dictionaryHint = normalizedName == "dictionary" || normalizedName == "dict"
+            || normalizedName.hasPrefix("dictionary_")
+            || normalizedName.hasPrefix("dict_")
             || left.lowercased().hasPrefix("dictionary ")
             || left.lowercased().hasPrefix("dict ")
         guard let value = dictionaryHint ? dictionaryExpression(right) : expression(right) else {

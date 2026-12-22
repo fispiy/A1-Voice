@@ -88,6 +88,9 @@ final class SpokenCodeTests: XCTestCase {
 
     func testTypedDictionariesUseLanguageSpecificSyntax() {
         let speech = "dictionary a equals a one b two c three"
+        XCTAssertEqual(SourceLanguage.python.command(
+            "dictionary equals a one b two c three"),
+            "dictionary = {\"a\": 1, \"b\": 2, \"c\": 3}")
         XCTAssertEqual(SourceLanguage.python.command(speech),
                        "dictionary_a = {\"a\": 1, \"b\": 2, \"c\": 3}")
         XCTAssertEqual(SourceLanguage.javascript.command(speech),

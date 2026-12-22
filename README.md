@@ -104,7 +104,7 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 ## Project status
 
-- The 0.4.4 source passes 151 Swift tests and 23 VS Code integration tests. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
+- The 0.4.5 source passes 151 Swift tests and 23 VS Code integration tests. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
 - The 151-clip diagnostic and checked result files are committed for review.
 - Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 
