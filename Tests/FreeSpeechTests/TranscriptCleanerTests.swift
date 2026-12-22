@@ -45,6 +45,16 @@ final class TranscriptCleanerTests: XCTestCase {
         XCTAssertEqual(WritingProfile.suggested(appName: "Mail", bundle: "com.apple.mail"), .email)
         XCTAssertEqual(WritingProfile.suggested(appName: "Xcode", bundle: "com.apple.dt.Xcode"), .code)
         XCTAssertEqual(WritingProfile.suggested(appName: "Slack", bundle: "com.tinyspeck.slackmacgap"), .message)
+        XCTAssertEqual(
+            WritingProfile.suggested(
+                appName: "Google Chrome", bundle: "com.google.Chrome",
+                windowTitle: "Inbox (3) - Gmail", documentIdentifier: "https://mail.google.com/mail/u/0/"),
+            .email)
+        XCTAssertEqual(
+            WritingProfile.suggested(
+                appName: "Safari", bundle: "com.apple.Safari",
+                windowTitle: "General | Slack", documentIdentifier: "https://app.slack.com/client/team/channel"),
+            .message)
         XCTAssertEqual(WritingProfile.suggested(appName: "Preview", bundle: "com.apple.Preview"), .general)
     }
 }

@@ -2,6 +2,39 @@ import AppKit
 import AVFoundation
 import ApplicationServices
 
+struct HandsFreeTapRecognizer {
+    enum Action: Equatable { case begin, awaitSecondTap, enterHandsFree, finish, none }
+
+    static let maximumTapDuration: TimeInterval = 0.30
+    static let secondTapWindow: TimeInterval = 0.38
+    private(set) var awaitingSecondTap = false
+
+    mutating func pressed() -> Action {
+        if awaitingSecondTap {
+            awaitingSecondTap = false
+            return .enterHandsFree
+        }
+        return .begin
+    }
+
+    mutating func released(after duration: TimeInterval) -> Action {
+        guard duration <= Self.maximumTapDuration else {
+            awaitingSecondTap = false
+            return .finish
+        }
+        awaitingSecondTap = true
+        return .awaitSecondTap
+    }
+
+    mutating func timeout() -> Action {
+        guard awaitingSecondTap else { return .none }
+        awaitingSecondTap = false
+        return .finish
+    }
+
+    mutating func reset() { awaitingSecondTap = false }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     enum State: Equatable { case idle, starting, preparingEditor, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, notice(String), error(String) }
@@ -55,6 +88,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var historyError: String?
     @Published private(set) var errorShowsDraftActions = false
     @Published private(set) var detectedLanguageLabel = "Not detected"
+    @Published private(set) var isHandsFree = false
     @Published private(set) var firstUseComplete = UserDefaults.standard.bool(forKey: "firstUseComplete")
     @Published var selectedProfile: WritingProfile = WritingProfile(
         rawValue: UserDefaults.standard.string(forKey: "selectedProfile") ?? "") ?? .automatic {
@@ -133,6 +167,9 @@ final class AppModel: ObservableObject {
     private var pendingInsertionSnapshot: AppContextSnapshot?
     private var recentSuccessWorkItem: DispatchWorkItem?
     private var performanceTrace: PipelineTrace?
+    private var handsFreeRecognizer = HandsFreeTapRecognizer()
+    private var shortcutPressedAt: TimeInterval?
+    private var pendingTapRelease: DispatchWorkItem?
 
     init() {
         if !UserDefaults.standard.bool(forKey: "adoptedHoldToTalkDefaultV2") {
@@ -175,6 +212,7 @@ final class AppModel: ObservableObject {
     var resolvedProfile: WritingProfile {
         selectedProfile == .automatic ? (snapshot?.suggestedProfile ?? .general) : selectedProfile
     }
+    var activeStyleLabel: String { resolvedProfile.title }
 
 
     func installCorePack() {
@@ -235,12 +273,56 @@ final class AppModel: ObservableObject {
     func toggleDictation() { toggle(.dictation) }
     func toggleEditing() { toggle(.edit) }
     func dictationHotKeyPressed() {
-        hotKeyBehavior == .hold ? beginHoldDictation() : toggleDictation()
+        guard hotKeyBehavior == .hold else { toggleDictation(); return }
+        if isHandsFree, isListening {
+            isHandsFree = false
+            holdSessionID = nil
+            stopDictation()
+            return
+        }
+        switch handsFreeRecognizer.pressed() {
+        case .enterHandsFree where isListening:
+            pendingTapRelease?.cancel()
+            pendingTapRelease = nil
+            shortcutPressedAt = nil
+            holdSessionID = nil
+            isHandsFree = true
+            overlay?.show()
+        case .begin:
+            shortcutPressedAt = ProcessInfo.processInfo.systemUptime
+            beginHoldDictation()
+        default:
+            handsFreeRecognizer.reset()
+        }
     }
     func dictationHotKeyReleased() {
-        guard DeliverySafety.ownsRelease(hold: holdSessionID, active: activeSessionID), isListening else { return }
-        holdSessionID = nil
-        stopDictation()
+        guard hotKeyBehavior == .hold, !isHandsFree,
+              DeliverySafety.ownsRelease(hold: holdSessionID, active: activeSessionID),
+              isListening else { return }
+        let duration = max(0, ProcessInfo.processInfo.systemUptime - (shortcutPressedAt ?? 0))
+        shortcutPressedAt = nil
+        switch handsFreeRecognizer.released(after: duration) {
+        case .awaitSecondTap:
+            let sessionID = activeSessionID
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.pendingTapRelease = nil
+                guard self.handsFreeRecognizer.timeout() == .finish,
+                      DeliverySafety.ownsRelease(hold: self.holdSessionID, active: sessionID),
+                      self.activeSessionID == sessionID, self.isListening else { return }
+                self.holdSessionID = nil
+                self.stopDictation()
+            }
+            pendingTapRelease?.cancel()
+            pendingTapRelease = work
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + HandsFreeTapRecognizer.secondTapWindow, execute: work)
+        case .finish:
+            holdSessionID = nil
+            stopDictation()
+        default:
+            break
+        }
     }
 
     func toggle(_ requestedMode: Mode) {
@@ -259,6 +341,11 @@ final class AppModel: ObservableObject {
 
     func stopDictation() {
         guard isListening, let id = activeSessionID, let originalSnapshot = snapshot else { return }
+        pendingTapRelease?.cancel()
+        pendingTapRelease = nil
+        handsFreeRecognizer.reset()
+        shortcutPressedAt = nil
+        isHandsFree = false
         performanceTrace?.mark(.release)
         let url: URL
         do { url = try capture.stop(); meter.stop() }
@@ -352,6 +439,11 @@ final class AppModel: ObservableObject {
         creatorPreparationTask = nil
         activeSessionID = nil
         holdSessionID = nil
+        pendingTapRelease?.cancel()
+        pendingTapRelease = nil
+        handsFreeRecognizer.reset()
+        shortcutPressedAt = nil
+        isHandsFree = false
         snapshot = nil
         clearPendingEdit()
         clearPendingInsertion()

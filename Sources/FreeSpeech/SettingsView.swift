@@ -493,6 +493,13 @@ private struct ShortcutsPage: View {
                     BehaviorChoice(title: "Press to start and stop", bars: [12, 19, 25, 20, 12],
                                    selected: model.hotKeyBehavior == .toggle) { model.hotKeyBehavior = .toggle }
                 }
+                if model.hotKeyBehavior == .hold {
+                    Label(
+                        "Double-tap (model.dictationShortcut.label) for hands-free dictation. A1 automatically uses the active app's Email, Message, Notes, Code, or General style.",
+                        systemImage: "hand.tap")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                }
                 Divider()
                 ShortcutRow(title: "Edit selected text", subtitle: "Needs the Creator Pack", issue: model.editingHotKeyError) {
                     ShortcutRecorder(shortcut: $model.editingShortcut).frame(width: 190)

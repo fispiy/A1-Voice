@@ -758,11 +758,16 @@ public enum WritingProfile: String, CaseIterable, Codable, Identifiable {
     public var tone: String { self == .email ? "formal" : "casual" }
     public var title: String { rawValue.capitalized }
 
-    public static func suggested(appName: String, bundle: String) -> WritingProfile {
-        let key = (appName + " " + bundle).lowercased()
+    public static func suggested(
+        appName: String, bundle: String,
+        windowTitle: String? = nil, documentIdentifier: String? = nil
+    ) -> WritingProfile {
+        let key = ([appName, bundle, windowTitle ?? "", documentIdentifier ?? ""])
+            .joined(separator: " ").lowercased()
         if ["xcode", "visual studio code", "terminal", "warp", "cursor"].contains(where: key.contains) { return .code }
-        if ["mail", "outlook", "gmail"].contains(where: key.contains) { return .email }
-        if ["messages", "slack", "discord", "teams"].contains(where: key.contains) { return .message }
+        if ["mail", "outlook", "gmail", "mail.google.com", "outlook.office.com",
+            "outlook.live.com", "fastmail", "proton mail", "mail.proton"].contains(where: key.contains) { return .email }
+        if ["messages", "slack", "discord", "teams", "messenger"].contains(where: key.contains) { return .message }
         if ["notes", "pages", "word", "notion", "docs"].contains(where: key.contains) { return .notes }
         return .general
     }

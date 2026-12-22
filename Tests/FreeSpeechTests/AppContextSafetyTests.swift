@@ -2,6 +2,21 @@ import XCTest
 @testable import A1Voice
 
 final class AppContextSafetyTests: XCTestCase {
+    func testDoubleTapEntersHandsFreeAndSingleTapFinishesAfterWindow() {
+        var recognizer = HandsFreeTapRecognizer()
+        XCTAssertEqual(recognizer.pressed(), .begin)
+        XCTAssertEqual(recognizer.released(after: 0.10), .awaitSecondTap)
+        XCTAssertEqual(recognizer.pressed(), .enterHandsFree)
+        XCTAssertEqual(recognizer.timeout(), .none)
+
+        recognizer.reset()
+        XCTAssertEqual(recognizer.pressed(), .begin)
+        XCTAssertEqual(recognizer.released(after: 0.10), .awaitSecondTap)
+        XCTAssertEqual(recognizer.timeout(), .finish)
+        XCTAssertEqual(recognizer.pressed(), .begin)
+        XCTAssertEqual(recognizer.released(after: 0.60), .finish)
+    }
+
     func testUnlistedBrowsersAndElectronAppsRequireReview() {
         XCTAssertTrue(DestinationRiskClassifier.requiresExplicitReview(
             appName: "Orion", bundleIdentifier: "com.kagi.kagimacOS",

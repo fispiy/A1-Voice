@@ -99,9 +99,15 @@ final class AppContextService {
         let range = readable ? Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: targetElement) : nil
         let selected = readable && (range?.length ?? 0) > 0
             ? (Self.stringAttribute(kAXSelectedTextAttribute, from: targetElement) ?? "") : ""
-        let window = readable ? Self.elementAttribute(kAXWindowAttribute, from: targetElement) : nil
+        let applicationElement = application.map { AXUIElementCreateApplication($0.processIdentifier) }
+        let window = readable
+            ? (Self.elementAttribute(kAXWindowAttribute, from: targetElement)
+                ?? Self.elementAttribute(kAXFocusedWindowAttribute, from: applicationElement))
+            : nil
         let count = readable ? Self.intAttribute(kAXNumberOfCharactersAttribute, from: targetElement) : nil
         let context = Self.context(around: range, characterCount: count, element: targetElement)
+        let windowTitle = readable ? Self.stringAttribute(kAXTitleAttribute, from: window) : nil
+        let documentIdentifier = readable ? Self.stringAttribute(kAXDocumentAttribute, from: window) : nil
 
         return AppContextSnapshot(
             applicationName: appName,
@@ -114,8 +120,8 @@ final class AppContextService {
             selectedText: selected,
             selectedRange: range,
             elementIdentifier: readable ? Self.stringAttribute(kAXIdentifierAttribute, from: targetElement) : nil,
-            windowTitle: readable ? Self.stringAttribute(kAXTitleAttribute, from: window) : nil,
-            documentIdentifier: readable ? Self.stringAttribute(kAXDocumentAttribute, from: window) : nil,
+            windowTitle: windowTitle,
+            documentIdentifier: documentIdentifier,
             characterCount: count,
             contextBefore: context.before,
             contextAfter: context.after,
@@ -125,7 +131,9 @@ final class AppContextService {
             isReadableTarget: readable,
             allowsApplicationPaste: allowsApplicationPaste,
             allowsGuardedPaste: allowsGuardedPaste,
-            suggestedProfile: WritingProfile.suggested(appName: appName, bundle: bundle),
+            suggestedProfile: WritingProfile.suggested(
+                appName: appName, bundle: bundle,
+                windowTitle: windowTitle, documentIdentifier: documentIdentifier),
             focusedElement: targetElement,
             windowElement: window)
     }

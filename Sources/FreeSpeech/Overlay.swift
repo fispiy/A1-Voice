@@ -206,6 +206,14 @@ struct VoiceCapsule: View {
                     .accessibilityLabel("Cancel dictation")
                     .help("Cancel dictation")
                     if model.isListening {
+                        VStack(alignment: .leading, spacing: 1) {
+                            if model.isHandsFree {
+                                Text("Hands-free").font(.system(size: 10, weight: .bold))
+                            }
+                            Text(model.activeStyleLabel)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.72))
+                        }
                         LevelMeter(meter: model.meter).frame(maxWidth: .infinity, maxHeight: 40)
                         Button(action: model.stopDictation) {
                             Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
