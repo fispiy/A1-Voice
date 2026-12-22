@@ -32,7 +32,7 @@ Install **Basic Dictation** (about 600 MB) once. Microphone lets A1 capture spee
 
 ## Dictate
 
-Click a normal text field, hold **Option + Space**, speak, then release to transcribe and insert. You can change the shortcut and hold/toggle behavior in **Shortcuts**.
+Click a normal text field, hold the shortcut displayed by A1, speak, then release to transcribe and insert. The initial shortcut is **Option + Space**; you can record another shortcut or select toggle behavior in **Shortcuts**.
 
 Start with TextEdit if you want to confirm setup before using a browser or Electron app. Password fields and terminal prompts are intentionally blocked.
 

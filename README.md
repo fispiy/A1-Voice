@@ -2,7 +2,7 @@
 
 ![A1 Voice — Your voice. Your words. Free.](assets/a1-hero.png)
 
-**Free, open-source dictation for Apple silicon Macs.** Hold **Option + Space**, speak and release. A1 transcribes on your Mac and inserts the text in the focused field. No account, subscription or word limit.
+**Free, open-source dictation for Apple silicon Macs.** Press your dictation shortcut, speak, and release. It starts as **Option + Space**, but you can record any shortcut and choose hold-to-talk or toggle in A1. Speech stays on your Mac and appears in the focused field. No account, subscription, or word limit.
 
 [**Download for Mac**](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg) · [Installation](docs/INSTALL.md) · [Benchmarks](#benchmarks) · [Privacy](PRIVACY.md)
 
@@ -20,7 +20,7 @@ The [v0.3.2 community build](https://github.com/fispiy/A1-Voice/releases/tag/v0.
 
 1. Open the disk image, drag **A1 Voice** to **Applications** and eject the image.
 2. Launch the installed app. Download **Basic Dictation** once and allow Microphone and Accessibility when prompted.
-3. Click in a blank TextEdit document. Hold **Option + Space**, say “Let’s meet at three,” and release. Press **Command + Z** to check Undo.
+3. Click in a blank TextEdit document. Hold your displayed shortcut, say “Let’s meet at three,” and release. Press **Command + Z** to check Undo.
 
 <details>
 <summary>See setup, shortcuts and voice editing</summary>
@@ -42,11 +42,22 @@ Secure fields and terminals are blocked. Some editors use the system clipboard. 
 
 The default **Auto** floating-control position avoids the active field and caret when macOS exposes their bounds. A1 captures the destination before showing its overlay, refuses to insert into itself, and uses a compact copy-only review when a field cannot be revalidated safely.
 
-In a supported source editor, short commands bypass prose cleanup. For example, say “for x in range of y, new line, print x” in a Python file to preview a two-line loop. The optional local [VS Code fallback](integrations/vscode/a1-spoken-line) converts a command already inserted as English using the editor's actual language and indentation.
+In a verified source editor, A1 detects the active language from the filename or editor language control and sends recognized code commands through a deterministic grammar instead of prose cleanup. This works in native editors and recognized browser IDEs while excluding terminals, output panes, and ordinary webpages.
 
-## Dictating code from a source build
+## Dictating code
 
-In a supported editor with a visible Python filename, say “for x in range of y.” Review `for x in range(y):` before inserting. If A1 cannot verify the editor or infer the language, it keeps a draft. Choose a language for an untitled file in **Style**. These templates create loop headers only. They never execute code.
+Python, JavaScript, TypeScript, Swift, Rust, and Go syntax is built in and adds no model download. Choose the language in **Style** for an untitled file. If A1 cannot verify the editor or language, it keeps the original words rather than guessing or executing anything.
+
+| You say | Python writes |
+| --- | --- |
+| “my list equals one two three” | `my_list = [1, 2, 3]` |
+| “print my list” | `print(my_list)` |
+| “dictionary a equals a one b two” | `dictionary_a = {"a": 1, "b": 2}` |
+| “define class knight” | `class Knight:` |
+| “define self init” after the class header | `def __init__(self):` with class indentation |
+| “for x in range of y, new line, print x” | a two-line loop with indentation |
+
+The same spoken structures produce idiomatic syntax for the other supported languages. The optional local [VS Code fallback](integrations/vscode/a1-spoken-line) can convert a supported command that was inserted as literal speech.
 
 ## Benchmarks
 
@@ -93,7 +104,7 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 ## Project status
 
-- The 0.4.3 source passes 149 Swift tests and 23 VS Code integration tests. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
+- The 0.4.4 source passes 151 Swift tests and 23 VS Code integration tests. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
 - The 151-clip diagnostic and checked result files are committed for review.
 - Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 

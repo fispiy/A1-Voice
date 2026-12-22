@@ -77,11 +77,48 @@ final class SpokenCodeTests: XCTestCase {
     }
 
     func testPrintUsesTheSameSpokenIdentifierAsAssignment() {
+        XCTAssertEqual(SourceLanguage.python.command("List equals one two three four"),
+                       "list = [1, 2, 3, 4]")
         XCTAssertEqual(SourceLanguage.python.command("my list equals one two three four five"),
                        "my_list = [1, 2, 3, 4, 5]")
         XCTAssertEqual(SourceLanguage.python.command("Print my list."), "print(my_list)")
         XCTAssertEqual(SourceLanguage.javascript.command("print my list"),
                        "console.log(myList);")
+    }
+
+    func testTypedDictionariesUseLanguageSpecificSyntax() {
+        let speech = "dictionary a equals a one b two c three"
+        XCTAssertEqual(SourceLanguage.python.command(speech),
+                       "dictionary_a = {\"a\": 1, \"b\": 2, \"c\": 3}")
+        XCTAssertEqual(SourceLanguage.javascript.command(speech),
+                       "dictionaryA = {\"a\": 1, \"b\": 2, \"c\": 3};")
+        XCTAssertEqual(SourceLanguage.typescript.command(speech),
+                       "dictionaryA = {\"a\": 1, \"b\": 2, \"c\": 3};")
+        XCTAssertEqual(SourceLanguage.swift.command(speech),
+                       "dictionaryA = [\"a\": 1, \"b\": 2, \"c\": 3]")
+        XCTAssertEqual(SourceLanguage.rust.command(speech),
+                       "dictionary_a = std::collections::HashMap::from([(\"a\", 1), (\"b\", 2), (\"c\", 3)]);")
+        XCTAssertEqual(SourceLanguage.go.command(speech),
+                       "dictionaryA = map[string]int{\"a\": 1, \"b\": 2, \"c\": 3}")
+        XCTAssertNil(SourceLanguage.python.command("dictionary a equals a one b"))
+    }
+
+    func testClassesAndConstructorsUseLanguageAndNearbyContext() {
+        XCTAssertEqual(SourceLanguage.python.command("Define class knight."), "class Knight:")
+        XCTAssertEqual(SourceLanguage.python.command(
+            "Define self init.", preceding: "class Knight:"),
+            "\n    def __init__(self):")
+        XCTAssertEqual(SourceLanguage.javascript.command("define class dark knight"),
+                       "class DarkKnight {")
+        XCTAssertEqual(SourceLanguage.typescript.command(
+            "constructor", preceding: "class Knight {"), "\n    constructor() {")
+        XCTAssertEqual(SourceLanguage.swift.command("define init"), "init() {")
+        XCTAssertEqual(SourceLanguage.rust.command("define class knight"), "struct Knight {")
+        XCTAssertEqual(SourceLanguage.rust.command("constructor"), "fn new() -> Self {")
+        XCTAssertEqual(SourceLanguage.go.command("define class knight"), "type Knight struct {")
+        XCTAssertEqual(SourceLanguage.go.command(
+            "constructor", preceding: "type Knight struct {"),
+            "\n\tfunc NewKnight() *Knight {")
     }
 
     func testLanguageSpecificCollectionSyntax() {

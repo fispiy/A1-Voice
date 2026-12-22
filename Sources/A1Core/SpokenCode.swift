@@ -119,6 +119,8 @@ public extension SourceLanguage {
         if let value = assignmentStatement(speech) { return value }
         if let value = returnStatement(speech) { return value }
         if let value = importStatement(speech) { return value }
+        if let value = classStatement(speech) { return value }
+        if let value = constructorStatement(speech, preceding: preceding) { return value }
         if let value = functionStatement(speech) { return value }
         if let value = callStatement(speech) { return value }
         if let value = conditionStatement(speech) { return value }
@@ -165,7 +167,15 @@ public extension SourceLanguage {
                 break
             }
         }
-        guard let name = identifier(left), let value = expression(right) else { return nil }
+        guard let parsedName = identifier(left) else { return nil }
+        let name = Self.normalizedBindingName(parsedName)
+        let dictionaryHint = name.lowercased().hasPrefix("dictionary_")
+            || name.lowercased().hasPrefix("dict_")
+            || left.lowercased().hasPrefix("dictionary ")
+            || left.lowercased().hasPrefix("dict ")
+        guard let value = dictionaryHint ? dictionaryExpression(right) : expression(right) else {
+            return nil
+        }
         switch self {
         case .python:
             return "\(name) = \(value)"
@@ -204,6 +214,39 @@ public extension SourceLanguage {
             return "from \(module) import \(symbol)"
         }
         return nil
+    }
+
+    private func classStatement(_ speech: String) -> String? {
+        let lower = speech.lowercased()
+        let prefix: String
+        if lower.hasPrefix("define class ") { prefix = "define class " }
+        else if lower.hasPrefix("class ") { prefix = "class " }
+        else { return nil }
+        guard let name = typeName(String(speech.dropFirst(prefix.count))) else { return nil }
+        switch self {
+        case .python: return "class \(name):"
+        case .javascript, .typescript, .swift: return "class \(name) {"
+        case .rust: return "struct \(name) {"
+        case .go: return "type \(name) struct {"
+        case .automatic: return nil
+        }
+    }
+
+    private func constructorStatement(_ speech: String, preceding: String?) -> String? {
+        let lower = speech.lowercased()
+        guard ["define self init", "define init", "self init", "constructor",
+               "define constructor"].contains(lower) else { return nil }
+        let prefix = structuralBodyPrefix(preceding)
+        switch self {
+        case .python: return prefix + "def __init__(self):"
+        case .javascript, .typescript: return prefix + "constructor() {"
+        case .swift: return prefix + "init() {"
+        case .rust: return prefix + "fn new() -> Self {"
+        case .go:
+            guard let name = enclosingTypeName(preceding) else { return nil }
+            return prefix + "func New\(name)() *\(name) {"
+        case .automatic: return nil
+        }
     }
 
     private func functionStatement(_ speech: String) -> String? {
@@ -297,6 +340,65 @@ public extension SourceLanguage {
         return nil
     }
 
+    private func dictionaryExpression(_ source: String) -> String? {
+        var text = source.trimmingCharacters(in: .whitespaces)
+        let lower = text.lowercased()
+        for prefix in ["dictionary of ", "dictionary ", "map of ", "map "] where lower.hasPrefix(prefix) {
+            text = String(text.dropFirst(prefix.count))
+            break
+        }
+        let words = text.replacingOccurrences(of: " and ", with: " ", options: .caseInsensitive)
+            .split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+        guard words.count >= 2 else { return nil }
+
+        var pairs: [(String, String)] = []
+        if words.first?.lowercased() == "key" {
+            var index = 0
+            while index + 3 < words.count {
+                guard words[index].lowercased() == "key",
+                      words[index + 2].lowercased() == "value",
+                      let key = dictionaryKey(words[index + 1]),
+                      let value = scalar(words[index + 3]) else { return nil }
+                pairs.append((key, value))
+                index += 4
+            }
+            guard pairs.count * 4 == words.count else { return nil }
+        } else {
+            guard words.count.isMultiple(of: 2) else { return nil }
+            var index = 0
+            while index < words.count {
+                guard let key = dictionaryKey(words[index]),
+                      let value = scalar(words[index + 1]) else { return nil }
+                pairs.append((key, value))
+                index += 2
+            }
+        }
+        guard !pairs.isEmpty else { return nil }
+        switch self {
+        case .python:
+            return "{" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "}"
+        case .javascript, .typescript:
+            return "{" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "}"
+        case .swift:
+            return "[" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "]"
+        case .rust:
+            return "std::collections::HashMap::from([" + pairs.map {
+                "(\($0.0), \($0.1))"
+            }.joined(separator: ", ") + "])"
+        case .go:
+            guard pairs.allSatisfy({ Int($0.1) != nil }) else { return nil }
+            return "map[string]int{" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "}"
+        case .automatic: return nil
+        }
+    }
+
+    private func dictionaryKey(_ source: String) -> String? {
+        guard source.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#,
+                           options: .regularExpression) != nil else { return nil }
+        let escaped = source.lowercased().replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
+    }
+
     private func conditionStatement(_ speech: String) -> String? {
         let lower = speech.lowercased()
         let keyword: String
@@ -381,6 +483,47 @@ public extension SourceLanguage {
         return words[0].lowercased() + words.dropFirst().map {
             $0.prefix(1).uppercased() + $0.dropFirst().lowercased()
         }.joined()
+    }
+
+    private func typeName(_ source: String) -> String? {
+        let words = source.trimmingCharacters(in: .whitespaces)
+            .split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !words.isEmpty, words.count <= 4,
+              words.allSatisfy({ $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#,
+                                          options: .regularExpression) != nil }),
+              !words.contains(where: { Self.reservedNames.contains($0.lowercased()) }) else {
+            return nil
+        }
+        return words.flatMap { $0.split(separator: "_") }.map {
+            $0.prefix(1).uppercased() + $0.dropFirst().lowercased()
+        }.joined()
+    }
+
+    private func structuralBodyPrefix(_ preceding: String?) -> String {
+        guard let preceding, !preceding.hasSuffix("\n") else { return "" }
+        let line = preceding.components(separatedBy: "\n").last ?? ""
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasSuffix(":") || trimmed.hasSuffix("{") else { return "" }
+        let indentation = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
+        let unit = self == .go ? "\t" : "    "
+        return "\n" + indentation + unit
+    }
+
+    private func enclosingTypeName(_ preceding: String?) -> String? {
+        guard let preceding,
+              let expression = try? NSRegularExpression(
+                pattern: #"(?im)^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\s+struct\s*\{"#),
+              let match = expression.matches(
+                in: preceding, range: NSRange(preceding.startIndex..., in: preceding)).last,
+              let range = Range(match.range(at: 1), in: preceding) else { return nil }
+        return String(preceding[range])
+    }
+
+    private static func normalizedBindingName(_ name: String) -> String {
+        guard name.range(of: #"^[A-Z][a-z0-9_]*$"#, options: .regularExpression) != nil else {
+            return name
+        }
+        return name.lowercased()
     }
 
     private static func spokenName(_ value: String) -> String {
