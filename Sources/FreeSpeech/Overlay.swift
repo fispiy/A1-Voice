@@ -130,16 +130,23 @@ struct VoiceCapsule: View {
                     image: model.activeApplicationIcon,
                     applicationName: model.activeApplication,
                     size: 28)
-                Text("Insert into this page?").font(.title3.weight(.semibold))
+                Text(model.reviewReason ?? "Insert into this page?").font(.title3.weight(.semibold))
                 Spacer()
                 Text(model.activeApplication).font(.caption).foregroundStyle(.secondary)
             }
-            Text(text).font(.title3).lineSpacing(3).textSelection(.enabled)
-                .frame(maxWidth: .infinity, maxHeight: 120, alignment: .topLeading)
-            Text("Check that the right tab and text field are still open.")
+            ScrollView {
+                Text(text).font(.title3).lineSpacing(3).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 120)
+            Text("Check the wording and destination. Save to finish writing in A1.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
+                if model.originalForReview != nil {
+                    Button("Use original", action: model.useOriginalForReview)
+                }
+                Button("Save draft", action: model.savePendingForLater)
                 Button("Cancel", role: .cancel, action: model.cancelPendingInsertion)
                 Button("Insert", action: model.approvePendingInsertion)
                     .buttonStyle(.borderedProminent).tint(A1Brand.ink)

@@ -20,7 +20,13 @@ For **v0.3.2 only**, the [release asset](https://github.com/fispiy/A1-Voice/rele
 420d914495a99260ef88472955cb977869da6198b81f3b29833d26a0c340f431
 ```
 
-## Setup
+## Source builds with unified setup
+
+Choose **Download A1 Voice** once. The three local components install in order. You can start dictating when speech recognition is ready. Retry after a failed stage from Downloads. Completed stages stay installed. A smaller **Speech only** choice includes recognition, basic formatting and exact commands. Free-form rewriting requires the editor model.
+
+Allow Microphone when ready. **Record draft** saves text inside A1 without requiring Accessibility. Choose **Enable text insertion** to open Privacy & Security. If A1 is absent from Accessibility, use the add button to select the copy in Applications, then switch it on. Return to A1 and use **Check again**. The app checks permission on activation and when attempting insertion. No app can grant itself permission.
+
+## Setup for the v0.3.2 DMG
 
 Install **Basic Dictation** (about 600 MB) once. Microphone lets A1 capture speech. Accessibility lets A1 inspect the target and insert text. Return to A1 after granting each permission. Use **Check again** if needed. Once the model is ready, try a sentence in a blank TextEdit document before enabling optional packs.
 

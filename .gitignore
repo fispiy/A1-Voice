@@ -5,3 +5,24 @@ work/
 outputs/
 *.xcuserstate
 .DS_Store
+# Local signing, transcripts, recovery and release outputs
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.mobileprovision
+*.key
+*.pem
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.caf
+*.wav
+*.m4a
+*.mp3
+*.dmg
+*.log
+predictions*.jsonl
+__pycache__/

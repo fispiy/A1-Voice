@@ -14,6 +14,7 @@ struct AppContextSnapshot {
     let processIdentifier: pid_t
     let focusedProcessIdentifier: pid_t
     let role: String
+    let subrole: String
     let selectedText: String
     let selectedRange: TextRange?
     let elementIdentifier: String?
@@ -31,6 +32,12 @@ struct AppContextSnapshot {
     let suggestedProfile: WritingProfile
     fileprivate let focusedElement: AXUIElement?
     fileprivate let windowElement: AXUIElement?
+
+    var canPreviewCode: Bool {
+        isReadableTarget && !isTerminal && !isSecure && focusedElement != nil
+            && windowElement != nil && selectedRange?.length == 0
+            && ["AXTextArea", "AXTextField"].contains(role)
+    }
 }
 
 enum InsertionResult: Equatable {
@@ -50,7 +57,7 @@ final class AppContextService {
         let appName = application?.localizedName ?? "Unknown app"
         let bundle = application?.bundleIdentifier ?? ""
         let terminalKey = (appName + " " + bundle).lowercased()
-        let isTerminal = ["terminal", "iterm", "warp", "alacritty", "kitty", "wezterm"]
+        let terminalApp = ["terminal", "iterm", "warp", "alacritty", "kitty", "wezterm"]
             .contains(where: terminalKey.contains)
         let protectedApp = ["1password", "bitwarden", "lastpass", "dashlane", "keepass", "passwords"]
             .contains(where: terminalKey.contains)
@@ -58,6 +65,7 @@ final class AppContextService {
         let subroleValue = Self.stringAttribute(kAXSubroleAttribute, from: element)
         let role = roleValue ?? ""
         let subrole = subroleValue ?? ""
+        let isTerminal = terminalApp || (role + " " + subrole).lowercased().contains("terminal")
         let electronFramework = application?.bundleURL?
             .appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path
         let requiresReview = DestinationRiskClassifier.requiresExplicitReview(
@@ -83,9 +91,8 @@ final class AppContextService {
         let allowsApplicationPaste = DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
             appName: appName, bundleIdentifier: bundle,
             isSecure: secure, isTerminal: isTerminal)
-        // Some native, web and Electron editors retain keyboard focus without a usable AX
-        // text element. The user's explicit shortcut may still use the front app's standard
-        // paste command; secure fields, password managers and terminals remain excluded.
+        // An app-only target may capture a recoverable draft. Delivery still requires
+        // a specific focused control at capture and again at insertion.
         let classificationSucceeded = (element != nil && roleValue != nil)
             || allowsApplicationPaste
         let applicationOnlyFocus = allowsApplicationPaste
@@ -117,6 +124,7 @@ final class AppContextService {
             focusedProcessIdentifier: applicationOnlyFocus
                 ? (application?.processIdentifier ?? 0) : initialPID,
             role: role,
+            subrole: subrole,
             selectedText: selected,
             selectedRange: range,
             elementIdentifier: readable ? Self.stringAttribute(kAXIdentifierAttribute, from: targetElement) : nil,
@@ -140,7 +148,8 @@ final class AppContextService {
 
     /// Perform at most one delivery. Only a verified direct write reports .inserted.
     func insert(_ text: String, into original: AppContextSnapshot, editing: Bool,
-                trace: PipelineTrace? = nil) -> InsertionResult {
+                trace: PipelineTrace? = nil) async -> InsertionResult {
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return .held("Access to the field changed") }
         guard !text.isEmpty else { return .held("The draft was empty") }
         guard !original.isSecure else { return .held("The original destination was protected") }
         guard !original.isTerminal else { return .held("Terminal drafts require review") }
@@ -151,12 +160,7 @@ final class AppContextService {
             return .held("The destination application changed")
         }
         guard let originalElement = original.focusedElement else {
-            guard !editing, original.allowsGuardedPaste,
-                  original.allowsApplicationPaste else {
-                return .held("The focused text field changed")
-            }
-            return Self.guardedPaste(
-                text, into: original, focusedElement: nil, trace: trace)
+            return .held("No specific field could be confirmed. Copy your draft from A1.")
         }
         guard let currentElement = Self.focusedElement(),
               CFEqual(originalElement, currentElement) else {
@@ -173,7 +177,7 @@ final class AppContextService {
         guard !Self.isSecure(role: role, subrole: subrole) else {
             return .held("The destination became protected")
         }
-        guard role == original.role else {
+        guard role == original.role, subrole == original.subrole else {
             return .held("The destination control type changed")
         }
         let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement)
@@ -200,7 +204,8 @@ final class AppContextService {
             guard !editing, original.allowsGuardedPaste else {
                 return .unsupported("This field does not expose a verifiable selection range")
             }
-            return Self.guardedPaste(text, into: original, focusedElement: currentElement, trace: trace)
+            return await Self.guardedPaste(
+                text, into: original, focusedElement: currentElement, trace: trace)
         }
         guard let currentRange = Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: currentElement),
               originalRange == currentRange else { return .held("The caret or selection moved") }
@@ -226,7 +231,8 @@ final class AppContextService {
                appName: original.applicationName,
                bundleIdentifier: original.bundleIdentifier,
                role: original.role) {
-            return Self.guardedPaste(text, into: original, focusedElement: currentElement, trace: trace)
+            return await Self.guardedPaste(
+                text, into: original, focusedElement: currentElement, trace: trace)
         }
 
         var settable = DarwinBoolean(false)
@@ -234,7 +240,8 @@ final class AppContextService {
             currentElement, kAXSelectedTextAttribute as CFString, &settable) == .success,
             settable.boolValue else {
             if !editing, original.allowsGuardedPaste {
-                return Self.guardedPaste(text, into: original, focusedElement: currentElement, trace: trace)
+                return await Self.guardedPaste(
+                    text, into: original, focusedElement: currentElement, trace: trace)
             }
             return .unsupported("Direct insertion is unsupported in this field")
         }
@@ -272,7 +279,12 @@ final class AppContextService {
     private static func guardedPaste(
         _ text: String, into original: AppContextSnapshot,
         focusedElement originalFocusedElement: AXUIElement?, trace: PipelineTrace?
-    ) -> InsertionResult {
+    ) async -> InsertionResult {
+        guard PasteDeliveryGate.permits(role: original.role, subrole: original.subrole,
+            hasElement: originalFocusedElement != nil, hasWindow: original.windowElement != nil,
+            hasRange: original.selectedRange != nil) else {
+            return .held("This field cannot be verified. Copy the draft from A1.")
+        }
         let pasteboard = NSPasteboard.general
         let savedItems = pasteboard.pasteboardItems?.map(PasteboardItemSnapshot.init)
         pasteboard.clearContents()
@@ -294,7 +306,8 @@ final class AppContextService {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        guard pasteboard.changeCount == a1ChangeCount,
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              pasteboard.changeCount == a1ChangeCount,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == original.processIdentifier,
               focusStillMatches(originalFocusedElement) else {
             return .held("The field or clipboard changed before pasting")
@@ -303,9 +316,11 @@ final class AppContextService {
         keyDown.postToPid(original.processIdentifier)
         keyUp.postToPid(original.processIdentifier)
 
-        // Chromium consumes paste asynchronously. Keep the private payload alive briefly,
-        // then prove focus did not move before restoring the user's clipboard.
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.30))
+        // Chromium consumes paste asynchronously. Keep the private payload alive briefly
+        // without nesting the main run loop, then prove focus did not move before restoring.
+        guard await PasteConfirmationDelay.wait() else {
+            return .held("Paste confirmation was cancelled")
+        }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier == original.processIdentifier,
               focusStillMatches(originalFocusedElement) else {
@@ -315,7 +330,7 @@ final class AppContextService {
     }
 
     private static func focusStillMatches(_ original: AXUIElement?) -> Bool {
-        guard let original else { return true }
+        guard let original else { return false }
         guard let current = focusedElement() else { return false }
         return CFEqual(current, original)
     }
@@ -459,9 +474,7 @@ enum DestinationCapabilityClassifier {
         guard !accessibilityRole.contains("secure"), !accessibilityRole.contains("password") else {
             return false
         }
-        // If no editable control is focused, Command-V is a harmless no-op in ordinary
-        // applications. The unverified result remains recoverable instead of becoming an
-        // error, which lets custom editors work without app-specific role allowlists.
+        // This marks a capture candidate only. PasteDeliveryGate is the stricter final check.
         return !bundleIdentifier.isEmpty || appName != "Unknown app"
     }
 
@@ -521,5 +534,31 @@ enum ProcessOwnershipClassifier {
         let front = URL(fileURLWithPath: frontBundlePath).standardizedFileURL.path
         let focused = URL(fileURLWithPath: focusedBundlePath).standardizedFileURL.path
         return focused.hasPrefix(front + "/Contents/")
+    }
+}
+
+/// Recording a recoverable draft and dispatching a paste require different evidence.
+enum PasteDeliveryGate {
+    static func permits(role: String, subrole: String, hasElement: Bool,
+                        hasWindow: Bool, hasRange: Bool) -> Bool {
+        let label = (role + " " + subrole).lowercased()
+        guard hasElement, hasWindow || hasRange,
+              !["terminal", "secure", "password"].contains(where: label.contains) else { return false }
+        switch role {
+        case "AXTextArea", "AXTextField", "AXComboBox", "AXWebArea": return true
+        case "AXGroup": return hasRange
+        default: return false
+        }
+    }
+}
+
+enum PasteConfirmationDelay {
+    static func wait(milliseconds: Int = 300) async -> Bool {
+        do {
+            try await Task.sleep(for: .milliseconds(milliseconds))
+            return true
+        } catch {
+            return false
+        }
     }
 }

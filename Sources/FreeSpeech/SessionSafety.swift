@@ -40,6 +40,11 @@ struct DraftShelf<Item: Identifiable> {
         items.insert(item, at: 0)
     }
 
+    mutating func update(_ id: Item.ID, _ edit: (inout Item) -> Void) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        edit(&items[index])
+    }
+
     mutating func discard(_ id: Item.ID) {
         items.removeAll { $0.id == id }
     }

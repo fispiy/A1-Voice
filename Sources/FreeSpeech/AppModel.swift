@@ -38,12 +38,12 @@ struct HandsFreeTapRecognizer {
 @MainActor
 final class AppModel: ObservableObject {
     enum State: Equatable { case idle, starting, preparingEditor, listening, transcribing, cleaning, editing, reviewingEdit, reviewingInsertion, success, notice(String), error(String) }
-    enum Mode { case dictation, edit }
+    enum Mode { case dictation, edit, localDraft }
     enum PackState: Equatable { case notInstalled, installed, installing, ready, failed(String) }
     struct PendingDraft: Identifiable {
         enum Outcome: String { case held, unsupported, rejected, uncertain, cleanupFailure }
         let id = UUID()
-        let text: String
+        var text: String
         let outcome: Outcome
         let reason: String
         let destination: String
@@ -82,6 +82,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var pendingEditOriginal: String?
     @Published private(set) var pendingEditReplacement: String?
     @Published private(set) var pendingInsertionText: String?
+    @Published private(set) var reviewReason: String?
+    @Published private(set) var originalForReview: String?
     @Published private(set) var hotKeyRegistrationError: String?
     @Published private(set) var dictationHotKeyError: String?
     @Published private(set) var editingHotKeyError: String?
@@ -94,6 +96,14 @@ final class AppModel: ObservableObject {
         rawValue: UserDefaults.standard.string(forKey: "selectedProfile") ?? "") ?? .automatic {
             didSet { UserDefaults.standard.set(selectedProfile.rawValue, forKey: "selectedProfile") }
         }
+    @Published var codeLanguage = SourceLanguage(
+        rawValue: UserDefaults.standard.string(forKey: "sourceLanguage") ?? "") ?? .automatic {
+        didSet { UserDefaults.standard.set(codeLanguage.rawValue, forKey: "sourceLanguage") }
+    }
+    @Published var codeTemplatesEnabled = UserDefaults.standard.object(forKey: "codeTemplates") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(codeTemplatesEnabled, forKey: "codeTemplates") }
+    }
+
     @Published var vocabularyText = UserDefaults.standard.string(forKey: "vocabulary") ?? ""
     @Published var speechLanguage: SpeechLanguagePreference = SpeechLanguagePreference(
         rawValue: UserDefaults.standard.string(forKey: "speechLanguage") ?? "") ?? .automatic {
@@ -147,6 +157,26 @@ final class AppModel: ObservableObject {
 
     weak var overlay: OverlayController?
     var onShortcutChange: (() -> Void)?
+    @Published private(set) var canInsert = AXIsProcessTrusted()
+    var recordingLocalDraft: Bool { isListening && mode == .localDraft }
+
+    func refreshInsertionAccess() {
+        let now = AXIsProcessTrusted()
+        guard now != canInsert else { return }
+        canInsert = now
+        onShortcutChange?()
+    }
+
+    func toggleLocalDraft() {
+        guard NSApp.isActive else { return }
+        toggle(.localDraft)
+    }
+
+    private func saveLocalDraft(_ text: String, reason: String) {
+        heldDrafts.hold(PendingDraft(text: text, outcome: .held, reason: reason,
+            destination: "A1 Voice", createdAt: Date()))
+        showNotice("Draft ready in A1")
+    }
     private let asr = LocalASREngine()
     private let cleanup = LocalCleanupEngine()
     private let writer = LocalWritingEngine()
@@ -215,58 +245,115 @@ final class AppModel: ObservableObject {
     var activeStyleLabel: String { resolvedProfile.title }
 
 
-    func installCorePack() {
-        guard corePack != .installing else { return }
-        corePack = .installing
-        Task {
-            do {
-                // Recognition is the only hard dependency for dictation. Cleanup is optional
-                // and falls back to deterministic rules when its model cannot load.
-                try await asr.prepare()
-                corePack = .ready
-                UserDefaults.standard.set(true, forKey: "corePackInstalled")
-            } catch { corePack = .failed(error.localizedDescription) }
+    enum Component: Int, CaseIterable {
+        case speech, polish, editor
+        var label: String {
+            switch self {
+            case .speech: return "Speech recognition"
+            case .polish: return "English cleanup"
+            case .editor: return "Voice editing"
+            }
         }
-    }
-
-    func installCleanupPack() {
-        guard cleanupPack != .installing else { return }
-        cleanupPack = .installing
-        Task {
-            do {
-                try await cleanup.prepare()
-                cleanupPack = .ready
-                UserDefaults.standard.set(true, forKey: "cleanupPackInstalled")
-            } catch {
-                cleanupPack = .failed(error.localizedDescription)
+        var flag: String {
+            switch self {
+            case .speech: return "corePackInstalled"
+            case .polish: return "cleanupPackInstalled"
+            case .editor: return "creatorPackInstalled"
             }
         }
     }
 
-    func installCreatorPack() {
-        guard creatorPack != .installing else { return }
-        creatorPack = .installing
-        Task {
-            do {
-                try await writer.prepare()
-                creatorPack = .ready
-                UserDefaults.standard.set(true, forKey: "creatorPackInstalled")
+    @Published private(set) var installStep: String?
+    @Published private(set) var restoringPacks = true
+    @Published private(set) var installIssue: String?
+
+    static func missingComponents(_ states: [PackState]) -> [Component] {
+        Component.allCases.filter { component in
+            guard states.indices.contains(component.rawValue) else { return true }
+            switch states[component.rawValue] {
+            case .ready, .installed: return false
+            case .installing, .notInstalled, .failed: return true
             }
-            catch { creatorPack = .failed(error.localizedDescription) }
+        }
+    }
+
+    private var missing: [Component] { Self.missingComponents([corePack, cleanupPack, creatorPack]) }
+    var suiteInstalled: Bool { !restoringPacks && missing.isEmpty }
+    var installationBusy: Bool {
+        restoringPacks || installStep != nil || [corePack, cleanupPack, creatorPack].contains(.installing)
+    }
+
+    func installAll() { install(missing) }
+    func installCorePack() { install([.speech]) }
+    func installCleanupPack() { install([.polish]) }
+    func installCreatorPack() { install([.editor]) }
+
+    private func setPack(_ component: Component, _ value: PackState) {
+        switch component {
+        case .speech: corePack = value
+        case .polish: cleanupPack = value
+        case .editor: creatorPack = value
+        }
+    }
+
+    // Only an explicit button action may initiate a download. Preserve completed
+    // stages on failure. A fresh process never resumes network traffic by itself.
+    private func install(_ requested: [Component]) {
+        guard !installationBusy, !requested.isEmpty else { return }
+        installStep = "Preparing…"
+        installIssue = nil
+        Task { @MainActor in
+            defer { installStep = nil }
+            for (index, component) in requested.enumerated() {
+                guard missing.contains(component) else { continue }
+                installStep = "\(component.label) · \(index + 1) of \(requested.count)"
+                setPack(component, .installing)
+                do {
+                    switch component {
+                    case .speech: try await asr.prepare()
+                    case .polish: try await cleanup.prepare()
+                    case .editor: try await writer.prepare()
+                    }
+                    UserDefaults.standard.set(true, forKey: component.flag)
+                    setPack(component, .ready)
+                } catch {
+                    setPack(component, .failed(error.localizedDescription))
+                    installIssue = component.label + " could not be installed. " + error.localizedDescription
+                    return
+                }
+            }
         }
     }
 
     private func reloadInstalledPacksFromDisk() async {
-        if UserDefaults.standard.bool(forKey: "corePackInstalled") {
+        defer { restoringPacks = false }
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: Component.polish.flag) {
+            if await LocalCleanupEngine.hasInstalledFiles() {
+                cleanupPack = .installed
+            } else {
+                cleanupPack = .failed("English cleanup files are missing. Download this component again.")
+                defaults.set(false, forKey: Component.polish.flag)
+            }
+        }
+        if defaults.bool(forKey: Component.editor.flag) {
+            if await LocalWritingEngine.hasInstalledFiles() {
+                creatorPack = .installed
+            } else {
+                creatorPack = .failed("Voice editing files are missing. Download this component again.")
+                defaults.set(false, forKey: Component.editor.flag)
+            }
+        }
+        if defaults.bool(forKey: Component.speech.flag) {
             corePack = .installing
-            do { try await asr.prepare(allowDownload: false); corePack = .ready }
-            catch { corePack = .failed("Installed Core Voice Pack could not be loaded offline: \(error.localizedDescription)") }
-        }
-        if UserDefaults.standard.bool(forKey: "cleanupPackInstalled") {
-            cleanupPack = .installed
-        }
-        if UserDefaults.standard.bool(forKey: "creatorPackInstalled") {
-            creatorPack = .installed
+            do {
+                try await asr.prepare(allowDownload: false)
+                corePack = .ready
+            } catch {
+                let message = "Could not open speech recognition offline. " + error.localizedDescription
+                corePack = .failed(message)
+                installIssue = message
+            }
         }
     }
 
@@ -340,13 +427,15 @@ final class AppModel: ObservableObject {
     }
 
     func stopDictation() {
-        guard isListening, let id = activeSessionID, let originalSnapshot = snapshot else { return }
+        guard isListening, let id = activeSessionID else { return }
+        let originalSnapshot = snapshot
+        guard mode == .localDraft || originalSnapshot != nil else { cancelDictation(); return }
         pendingTapRelease?.cancel()
         pendingTapRelease = nil
         handsFreeRecognizer.reset()
         shortcutPressedAt = nil
         isHandsFree = false
-        performanceTrace?.mark(.release)
+        if mode != .localDraft { performanceTrace?.mark(.release) }
         let url: URL
         do { url = try capture.stop(); meter.stop() }
         catch { meter.stop(); fail(error.localizedDescription); return }
@@ -370,13 +459,56 @@ final class AppModel: ObservableObject {
                 detectedLanguageLabel = Self.languageLabel(for: transcription)
                 lastRawTranscript = raw
                 liveTranscript = raw
+                // Code templates consume the exact ASR result, before prose processing.
+                // A missing or weak target never receives generated source.
+                if requestedMode == .dictation, let originalSnapshot,
+                   codeTemplatesEnabled, selectedProfile == .automatic || selectedProfile == .code,
+                   SourceLanguage.isEditor(originalSnapshot.bundleIdentifier),
+                   speechLanguage == .automatic || speechLanguage == .english,
+                   SourceLanguage.python.loop(raw) != nil {
+                    performanceTrace?.mark(.cleanupSkipped)
+                    guard originalSnapshot.canPreviewCode,
+                          let language = SourceLanguage.detect(
+                            bundle: originalSnapshot.bundleIdentifier,
+                            document: originalSnapshot.documentIdentifier,
+                            title: originalSnapshot.windowTitle,
+                            preference: codeLanguage),
+                          let snippet = language.loop(raw) else {
+                        holdDraft(raw, outcome: .held, reason: "Check editor and language in Style",
+                                  snapshot: originalSnapshot)
+                        showNotice("Check source file in A1")
+                        return
+                    }
+                    lastFinalTranscript = snippet
+                    liveTranscript = snippet
+                    reviewReason = "Review " + language.rawValue + " loop"
+                    originalForReview = raw
+                    pendingInsertionText = snippet
+                    pendingInsertionSnapshot = originalSnapshot
+                    state = .reviewingInsertion
+                    performanceTrace?.mark(.confirmationWait)
+                    overlay?.show()
+                    return
+                }
                 let output: String
                 if requestedMode == .edit {
+                    guard let originalSnapshot else { dismissSilently(); return }
                     state = .editing
-                    output = try await writer.edit(
-                        selection: originalSnapshot.selectedText,
-                        instruction: raw,
-                        profile: resolvedProfile)
+                    if transcription.allowsEnglishCleanup, resolvedProfile != .code,
+                       let direct = DictationPolish.selectionEdit(originalSnapshot.selectedText, command: raw) {
+                        output = direct
+                    } else if creatorPack == .ready {
+                        output = try await writer.edit(
+                            selection: originalSnapshot.selectedText,
+                            instruction: raw,
+                            profile: resolvedProfile)
+                    } else {
+                        showNotice("Try All caps or add Creator")
+                        return
+                    }
+                } else if resolvedProfile == .code {
+                    performanceTrace?.mark(.cleanupSkipped)
+                    output = raw
                 } else {
                     do {
                         if transcription.allowsEnglishCleanup,
@@ -395,6 +527,10 @@ final class AppModel: ObservableObject {
                         }
                     } catch {
                         guard !Task.isCancelled, activeSessionID == id else { return }
+                        guard let originalSnapshot else {
+                            saveLocalDraft(raw, reason: "Original words after cleanup failed")
+                            return
+                        }
                         holdDraft(
                             raw, outcome: .cleanupFailure,
                             reason: "Local cleanup failed; the complete raw transcript was preserved",
@@ -407,7 +543,22 @@ final class AppModel: ObservableObject {
                     }
                 }
                 guard !Task.isCancelled, activeSessionID == id else { return }
-                finish(output, sessionID: id, snapshot: originalSnapshot, mode: requestedMode)
+                if requestedMode == .localDraft {
+                    let result = DictationPolish.polish(raw: raw, cleaned: output,
+                        english: transcription.allowsEnglishCleanup, profile: resolvedProfile)
+                    saveLocalDraft(result.text, reason: result.needsReview
+                        ? "Check the wording before copying" : "Edit here, then copy")
+                    return
+                }
+                guard let originalSnapshot else { dismissSilently(); return }
+                if requestedMode == .edit {
+                    await finish(output, sessionID: id, snapshot: originalSnapshot, mode: requestedMode)
+                } else {
+                    let polished = DictationPolish.polish(raw: raw, cleaned: output,
+                        english: transcription.allowsEnglishCleanup, profile: resolvedProfile)
+                    await finish(polished.text, sessionID: id, snapshot: originalSnapshot,
+                                 mode: requestedMode, review: polished)
+                }
             } catch {
                 try? FileManager.default.removeItem(at: url)
                 guard !Task.isCancelled, activeSessionID == id else { return }
@@ -453,10 +604,15 @@ final class AppModel: ObservableObject {
     }
 
     func approvePendingEdit() {
+        Task { await approvePendingEditNow() }
+    }
+
+    private func approvePendingEditNow() async {
         guard state == .reviewingEdit, let replacement = pendingEditReplacement,
               let original = pendingEditSnapshot, let id = activeSessionID else { return }
         performanceTrace?.mark(.targetValidationStarted)
-        let delivery = contextService.insert(replacement, into: original, editing: true, trace: performanceTrace)
+        let delivery = await contextService.insert(
+            replacement, into: original, editing: true, trace: performanceTrace)
         guard activeSessionID == id else { return }
         switch delivery {
         case .held(let reason):
@@ -497,11 +653,31 @@ final class AppModel: ObservableObject {
         overlay?.hide()
     }
 
+    func useOriginalForReview() {
+        guard state == .reviewingInsertion, let originalForReview else { return }
+        pendingInsertionText = originalForReview
+        self.originalForReview = nil
+        reviewReason = "Original wording"
+    }
+
+    func savePendingForLater() {
+        guard state == .reviewingInsertion, let text = pendingInsertionText,
+              let destination = pendingInsertionSnapshot else { return }
+        holdDraft(text, outcome: .held, reason: "Saved for editing in A1", snapshot: destination)
+        clearPendingInsertion()
+        showNotice("Saved in A1 Home")
+    }
+
     func approvePendingInsertion() {
+        Task { await approvePendingInsertionNow() }
+    }
+
+    private func approvePendingInsertionNow() async {
         guard state == .reviewingInsertion, let text = pendingInsertionText,
               let original = pendingInsertionSnapshot, let id = activeSessionID else { return }
         performanceTrace?.mark(.targetValidationStarted)
-        let delivery = contextService.insert(text, into: original, editing: false, trace: performanceTrace)
+        let delivery = await contextService.insert(
+            text, into: original, editing: false, trace: performanceTrace)
         guard activeSessionID == id else { return }
         switch delivery {
         case .held(let reason):
@@ -552,8 +728,12 @@ final class AppModel: ObservableObject {
         guard let pendingDraft else { return }
         copyHeldDraft(pendingDraft.id)
     }
+    func editHeldDraft(_ id: UUID, text: String) {
+        heldDrafts.update(id) { $0.text = text }
+    }
     func copyHeldDraft(_ id: UUID) {
         guard let draft = heldDrafts.items.first(where: { $0.id == id }) else { return }
+        guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if copy(draft.text) { discardHeldDraft(id) }
     }
     func discardPendingDraft() {
@@ -640,7 +820,7 @@ final class AppModel: ObservableObject {
     }
 
     private func start(_ requestedMode: Mode) {
-        performanceTrace = PipelineTrace()
+        performanceTrace = requestedMode == .localDraft ? nil : PipelineTrace()
         performanceTrace?.mark(.shortcutDown)
         cancelDelayedUI()
         pipelineTask?.cancel()
@@ -649,34 +829,43 @@ final class AppModel: ObservableObject {
         guard pendingEditReplacement == nil else { showNotice("Finish reviewing the edit first"); return }
         guard pendingInsertionText == nil else { showNotice("Finish reviewing the draft first"); return }
         guard corePack == .ready else { showNotice("Finish setup in A1 Voice"); return }
-        guard requestedMode != .edit || creatorPack == .ready else { showNotice("Install the Creator Pack first"); return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { showNotice("Allow microphone access in A1 Voice"); return }
         if requestedMode == .edit { performanceTrace?.mark(.editingSelection) }
         mode = requestedMode
         state = .starting
         overlay?.show()
-        snapshot = contextService.capture()
-        activeApplication = snapshot?.applicationName ?? "Unknown app"
-        activeApplicationIcon = snapshot?.applicationIcon
-        guard snapshot?.isSecure != true else { showNotice("A1 is unavailable in secure fields"); return }
-        guard snapshot?.isTerminal != true else { showNotice("A1 is unavailable in terminals"); return }
-        guard snapshot?.isReadableTarget == true else {
-            showNotice("Click a text field to dictate"); return
+        if requestedMode == .localDraft {
+            // No external destination exists for a manually started in-app draft.
+            // A permission change during recording cannot upgrade this to auto-insert.
+            snapshot = nil
+            activeApplication = "A1 Voice"
+            activeApplicationIcon = nil
+        } else {
+            refreshInsertionAccess()
+            guard canInsert else { showNotice("Open A1 to record a draft"); return }
+            snapshot = contextService.capture()
+            activeApplication = snapshot?.applicationName ?? "Unknown app"
+            activeApplicationIcon = snapshot?.applicationIcon
+            guard snapshot?.isSecure != true else { showNotice("A1 is unavailable in secure fields"); return }
+            guard snapshot?.isTerminal != true else { showNotice("A1 is unavailable in terminals"); return }
+            guard snapshot?.isReadableTarget == true else {
+                showNotice("Click a text field to dictate"); return
+            }
+            if requestedMode == .dictation,
+               let selectionRange = snapshot?.selectedRange,
+               selectionRange.length > 0 {
+                showNotice("Clear the selection before dictating"); return
+            }
+            if requestedMode == .dictation,
+               snapshot?.selectedRange == nil,
+               snapshot?.allowsGuardedPaste != true {
+                showNotice("This field does not support dictation"); return
+            }
+            if requestedMode == .edit, snapshot?.selectedRange == nil {
+                showNotice("Select editable text first"); return
+            }
+            if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { showNotice("Select text to edit first"); return }
         }
-        if requestedMode == .dictation,
-           let selectionRange = snapshot?.selectedRange,
-           selectionRange.length > 0 {
-            showNotice("Clear the selection before dictating"); return
-        }
-        if requestedMode == .dictation,
-           snapshot?.selectedRange == nil,
-           snapshot?.allowsGuardedPaste != true {
-            showNotice("This field does not support dictation"); return
-        }
-        if requestedMode == .edit, snapshot?.selectedRange == nil {
-            showNotice("Select editable text first"); return
-        }
-        if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { showNotice("Select text to edit first"); return }
         activeSessionID = UUID()
         liveTranscript = ""; meter.stop()
         do {
@@ -684,7 +873,7 @@ final class AppModel: ObservableObject {
             meter.start()
             state = .listening
             performanceTrace?.mark(.recordingReady)
-            if requestedMode == .dictation { prepareCleanupIfInstalled() }
+            if requestedMode != .edit { prepareCleanupIfInstalled() }
             overlay?.show()
         } catch {
             activeSessionID = nil
@@ -753,7 +942,8 @@ final class AppModel: ObservableObject {
         return name
     }
 
-    private func finish(_ text: String, sessionID: UUID, snapshot: AppContextSnapshot, mode: Mode) {
+    private func finish(_ text: String, sessionID: UUID, snapshot: AppContextSnapshot,
+                        mode: Mode, review: DictationPolish.Result? = nil) async {
         guard activeSessionID == sessionID else { return }
         let final = mode == .edit && resolvedProfile == .code
             ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -769,7 +959,17 @@ final class AppModel: ObservableObject {
             overlay?.show()
             return
         }
-        if snapshot.requiresExplicitInsertionReview && confirmBrowserInsertions {
+        if review?.needsReview == true || snapshot.selectedRange == nil
+            || (snapshot.requiresExplicitInsertionReview && confirmBrowserInsertions) {
+            if review?.checkEnding == true {
+                reviewReason = "Is the ending complete?"
+            } else if review?.changedGrammar == true {
+                reviewReason = "Review grammar"
+            } else {
+                reviewReason = nil
+            }
+            originalForReview = review?.needsReview == true && final != lastRawTranscript
+                ? lastRawTranscript : nil
             pendingInsertionText = final
             pendingInsertionSnapshot = snapshot
             state = .reviewingInsertion
@@ -778,7 +978,8 @@ final class AppModel: ObservableObject {
             return
         }
         performanceTrace?.mark(.targetValidationStarted)
-        let delivery = contextService.insert(final, into: snapshot, editing: mode == .edit, trace: performanceTrace)
+        let delivery = await contextService.insert(
+            final, into: snapshot, editing: mode == .edit, trace: performanceTrace)
         guard activeSessionID == sessionID else { return }
         switch delivery {
         case .held(let reason):
@@ -850,6 +1051,8 @@ final class AppModel: ObservableObject {
     }
 
     private func clearPendingInsertion() {
+        reviewReason = nil
+        originalForReview = nil
         pendingInsertionText = nil
         pendingInsertionSnapshot = nil
     }

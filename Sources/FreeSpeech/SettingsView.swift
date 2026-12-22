@@ -8,15 +8,13 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
     @State private var page: Page = .home
     @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
-    @State private var accessibility = AXIsProcessTrusted()
-    private let permissionTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private enum Page: String, CaseIterable, Identifiable {
         case home = "Home"
         case vocabulary = "Vocabulary"
         case style = "Style"
         case shortcuts = "Shortcuts"
-        case packs = "Voice packs"
+        case packs = "Downloads"
         case settings = "Settings"
 
         var id: Self { self }
@@ -33,7 +31,7 @@ struct SettingsView: View {
     }
 
     private var ready: Bool {
-        model.corePack == .ready && microphone == .authorized && accessibility
+        model.corePack == .ready && microphone == .authorized
     }
 
     var body: some View {
@@ -44,7 +42,6 @@ struct SettingsView: View {
                 FirstRunSetup(
                     model: model,
                     microphone: microphone,
-                    accessibility: accessibility,
                     refresh: refreshPermissions)
             }
         }
@@ -53,7 +50,6 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
         }
-        .onReceive(permissionTimer) { _ in refreshPermissions() }
     }
 
     private var appShell: some View {
@@ -93,7 +89,7 @@ struct SettingsView: View {
 
     private func refreshPermissions() {
         microphone = AVCaptureDevice.authorizationStatus(for: .audio)
-        accessibility = AXIsProcessTrusted()
+        model.refreshInsertionAccess()
     }
 
     private struct SidebarButton: View {
@@ -123,8 +119,33 @@ private struct HomePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                VoiceHero(model: model, pressing: $pressing)
+                if model.canInsert && !model.recordingLocalDraft {
+                    VoiceHero(model: model, pressing: $pressing)
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Dictate in A1").font(.title.bold())
+                        Text("Record here, then copy your draft. Turn on Accessibility to type directly in other apps.")
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Button(model.recordingLocalDraft ? "Finish draft" : "Record draft",
+                                   action: model.toggleLocalDraft)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!model.recordingLocalDraft && model.state != .idle)
+                            if !model.recordingLocalDraft {
+                                Button("Enable text insertion…") { model.openPrivacySettings(.accessibility) }
+                                Button("Check again", action: model.refreshInsertionAccess)
+                            } else {
+                                Button("Cancel", role: .cancel, action: model.cancelDictation)
+                            }
+                        }
+                        Text("In Privacy & Security → Accessibility, add A1 Voice from Applications if it is missing.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
 
+                if model.installStep != nil || model.installIssue != nil {
+                    DownloadControl(model: model)
+                }
                 if let draft = model.recentUnverified {
                     HStack(spacing: 12) {
                         Image(systemName: "doc.on.clipboard")
@@ -297,11 +318,16 @@ private struct HeldDraftCard: View {
                 Spacer()
                 Text(draft.reason).font(.caption).foregroundStyle(.secondary)
             }
-            Text(draft.text).font(.system(size: 17)).lineSpacing(3).textSelection(.enabled)
+            TextEditor(text: Binding(
+                get: { model.heldDrafts.items.first(where: { $0.id == draft.id })?.text ?? draft.text },
+                set: { model.editHeldDraft(draft.id, text: $0) }))
+                .font(.body).frame(minHeight: 78, maxHeight: 160)
+                .accessibilityLabel("Edit held draft")
             HStack {
                 Spacer()
                 Button("Discard", role: .destructive) { model.discardHeldDraft(draft.id) }
                 Button("Copy and dismiss") { model.copyHeldDraft(draft.id) }
+                    .disabled(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .buttonStyle(.borderedProminent).tint(A1Brand.ink)
             }
         }
@@ -463,6 +489,16 @@ private struct StylePage: View {
                         }.buttonStyle(.plain).overlay(alignment: .top) { Divider() }
                     }
                 }
+                SettingSection("Code dictation") {
+                    Toggle("Preview spoken range loops in editors", isOn: $model.codeTemplatesEnabled)
+                    Picker("Language", selection: $model.codeLanguage) {
+                        ForEach(SourceLanguage.allCases) { language in
+                            Text(language.rawValue).tag(language)
+                        }
+                    }.disabled(!model.codeTemplatesEnabled)
+                    Text("In a Python file, say “for x in range of y” to preview “for x in range(y):”. Use Automatic or Code style.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("You say").font(.caption).foregroundStyle(.secondary)
@@ -495,13 +531,13 @@ private struct ShortcutsPage: View {
                 }
                 if model.hotKeyBehavior == .hold {
                     Label(
-                        "Double-tap (model.dictationShortcut.label) for hands-free dictation. A1 automatically uses the active app's Email, Message, Notes, Code, or General style.",
+                        "Double-tap \(model.dictationShortcut.label) for hands-free dictation. A1 automatically uses the active app's Email, Message, Notes, Code, or General style.",
                         systemImage: "hand.tap")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 }
                 Divider()
-                ShortcutRow(title: "Edit selected text", subtitle: "Needs the Creator Pack", issue: model.editingHotKeyError) {
+                ShortcutRow(title: "Edit selected text", subtitle: "Say “all caps” or “lowercase”. Free-form edits need Creator.", issue: model.editingHotKeyError) {
                     ShortcutRecorder(shortcut: $model.editingShortcut).frame(width: 190)
                 }
             }.frame(maxWidth: 900, alignment: .leading).padding(44)
@@ -551,21 +587,59 @@ private struct BehaviorChoice: View {
     }
 }
 
+private struct DownloadControl: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if model.restoringPacks {
+                ProgressView("Checking this Mac…")
+            } else if let stage = model.installStep {
+                HStack { ProgressView().controlSize(.small); Text(stage) }
+                if model.corePack == .ready {
+                    Text("You can dictate while the rest downloads.").font(.caption)
+                }
+            } else if model.suiteInstalled {
+                Label("A1 Voice installed", systemImage: "checkmark.circle").font(.headline)
+            } else {
+                if let issue = model.installIssue {
+                    Text(issue).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(3).help(issue)
+                }
+                Text("A1 Voice").font(.headline)
+                Text("Dictation, English cleanup and voice editing. About 2.5 GB for all three local models.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button(model.corePack == .ready ? "Finish installing A1" : "Download A1 Voice",
+                       action: model.installAll)
+                    .buttonStyle(.borderedProminent).disabled(model.installationBusy)
+                if model.corePack != .ready {
+                    Button("Speech only · about 600 MB", action: model.installCorePack)
+                        .buttonStyle(.link).disabled(model.installationBusy)
+                }
+            }
+        }
+    }
+}
+
 private struct VoicePacksPage: View {
     @ObservedObject var model: AppModel
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                PageTitle("Voice packs", detail: "Download once, then work entirely offline.")
-                PackLine(title: "Basic Dictation", detail: "Speech recognition in 25 languages",
-                         footnote: "Parakeet TDT v3 · CC-BY-4.0", size: "600 MB", dots: 24,
-                         state: model.corePack, action: model.installCorePack)
-                PackLine(title: "Cleanup Pack", detail: "Removes fillers and fixes punctuation in English",
-                         footnote: "Vedu Scribe 0.8B · Apache-2.0", size: "535 MB", dots: 21,
-                         state: model.cleanupPack, action: model.installCleanupPack)
-                PackLine(title: "Creator Pack", detail: "Edits selected text by voice",
-                         footnote: "Qwen 3.5 2B 4-bit · Apache-2.0", size: "1.4 GB", dots: 44,
-                         state: model.creatorPack, action: model.installCreatorPack)
+                PageTitle("Downloads", detail: "A1 works offline once installed.")
+                DownloadControl(model: model)
+                DisclosureGroup("Advanced · individual models") {
+                    VStack(alignment: .leading) {
+                        PackLine(title: "Basic Dictation", detail: "Speech recognition in 25 languages",
+                                 footnote: "Parakeet TDT v3 · CC-BY-4.0", size: "600 MB", dots: 24,
+                                 state: model.corePack, action: model.installCorePack)
+                        PackLine(title: "Cleanup Pack", detail: "Removes fillers and fixes punctuation in English",
+                                 footnote: "Vedu Scribe 0.8B · Apache-2.0", size: "535 MB", dots: 21,
+                                 state: model.cleanupPack, action: model.installCleanupPack)
+                        PackLine(title: "Creator Pack", detail: "Edits selected text by voice",
+                                 footnote: "Qwen 3.5 2B 4-bit · Apache-2.0", size: "1.4 GB", dots: 44,
+                                 state: model.creatorPack, action: model.installCreatorPack)
+                    }.disabled(model.installationBusy)
+                }
             }.frame(maxWidth: 900, alignment: .leading).padding(44)
         }
     }
@@ -600,7 +674,7 @@ private struct PackLine: View {
     @ViewBuilder private var stateControl: some View {
         switch state {
         case .ready: Label("Ready", systemImage: "checkmark").font(.callout.weight(.semibold))
-        case .installed: Button("Prepare", action: action)
+        case .installed: Label("Installed", systemImage: "checkmark")
         case .installing: ProgressView().controlSize(.small).padding(.horizontal, 12)
         case .notInstalled: Button("Download", action: action).buttonStyle(.borderedProminent).tint(A1Brand.ink)
         case .failed: Button("Retry", action: action)
@@ -717,7 +791,6 @@ private struct PermissionLine: View {
 private struct FirstRunSetup: View {
     @ObservedObject var model: AppModel
     let microphone: AVAuthorizationStatus
-    let accessibility: Bool
     let refresh: () -> Void
 
     var body: some View {
@@ -732,29 +805,21 @@ private struct FirstRunSetup: View {
                     .foregroundStyle(.white)
             }.padding(44).frame(width: 410).background(A1Brand.ink)
 
-            VStack(alignment: .leading, spacing: 26) {
-                Text("Set up A1 Voice").font(.system(size: 30, weight: .bold))
-                SetupStep(icon: "arrow.down.to.line", title: "Basic Dictation",
-                          detail: "Download about 600 MB, then dictate offline",
-                          done: model.corePack == .ready) {
-                    model.installCorePack()
-                }
-                SetupStep(icon: "mic", title: "Microphone", detail: "To hear you while you dictate",
-                          done: microphone == .authorized, disabled: model.corePack != .ready) {
-                    if microphone == .notDetermined {
-                        Task { @MainActor in _ = await AVCaptureDevice.requestAccess(for: .audio); refresh() }
-                    } else { model.openPrivacySettings(.microphone) }
-                }
-                SetupStep(icon: "accessibility", title: "Accessibility", detail: "To type into the app you’re using",
-                          done: accessibility, disabled: microphone != .authorized) {
-                    let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-                    _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-                    model.openPrivacySettings(.accessibility); refresh()
-                }
-                Text("Everything runs locally after the voice pack is installed.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(Bundle.main.bundleURL.path).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-            }.padding(56).frame(maxWidth: 650, alignment: .leading)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    Text("Set up A1 Voice").font(.system(size: 30, weight: .bold))
+                    DownloadControl(model: model)
+                    SetupStep(icon: "mic", title: "Microphone", detail: "To hear you while you dictate",
+                              done: microphone == .authorized, disabled: model.corePack != .ready) {
+                        if microphone == .notDetermined {
+                            Task { @MainActor in _ = await AVCaptureDevice.requestAccess(for: .audio); refresh() }
+                        } else { model.openPrivacySettings(.microphone) }
+                    }
+                    Text("Record in A1 without Accessibility. Enable it later to type in other apps.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Check again", action: refresh).buttonStyle(.link)
+                }.padding(36).frame(maxWidth: 650, alignment: .leading)
+            }
         }
     }
 }
@@ -774,7 +839,7 @@ private struct SetupStep: View {
             }
             Spacer()
             if done { Image(systemName: "checkmark").font(.title3.weight(.bold)) }
-            else { Button(title == "Basic Dictation" ? "Download" : "Allow", action: action)
+            else { Button("Allow", action: action)
                     .buttonStyle(.borderedProminent).tint(A1Brand.ink).disabled(disabled) }
         }.padding(.vertical, 18).overlay(alignment: .top) { Divider() }
             .opacity(disabled ? 0.5 : 1)

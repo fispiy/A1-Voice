@@ -6,13 +6,17 @@
 
 [**Download for Mac**](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg) · [Installation](docs/INSTALL.md) · [Benchmarks](#benchmarks) · [Privacy](PRIVACY.md)
 
-**Developer alpha** · macOS 15+ · Apple silicon · About 600 MB for the first voice pack
+**Developer alpha** · macOS 15+ · Apple silicon · Current release uses separate voice packs
 
 The [v0.3.2 community build](https://github.com/fispiy/A1-Voice/releases/tag/v0.3.2) is not Apple-notarized. Read the [first-open guidance](docs/INSTALL.md#first-open) before installing.
 
 ![A1 Voice listening. The home window shows the shortcut, language, microphone, writing style and sample history.](assets/product/home-listening.png)
 
 ## Start dictating
+
+**From source** · Choose **Download A1 Voice** once for speech, English cleanup and selection editing (about 2.5 GB combined). A smaller speech-only option is available. With Microphone alone, you can record a draft in A1, edit it and copy it. Enable Accessibility to insert text into other apps.
+
+**From the v0.3.2 disk image**
 
 1. Open the disk image, drag **A1 Voice** to **Applications** and eject the image.
 2. Launch the installed app. Download **Basic Dictation** once and allow Microphone and Accessibility when prompted.
@@ -33,6 +37,10 @@ The [v0.3.2 community build](https://github.com/fispiy/A1-Voice/releases/tag/v0.
 Secure fields and terminals are blocked. Some editors use the system clipboard. See [how delivery works](PRIVACY.md).
 
 </details>
+
+## Dictating code from a source build
+
+In a supported editor with a visible Python filename, say “for x in range of y.” Review `for x in range(y):` before inserting. If A1 cannot verify the editor or infer the language, it keeps a draft. Choose a language for an untitled file in **Style**. These templates create loop headers only. They never execute code.
 
 ## Benchmarks
 

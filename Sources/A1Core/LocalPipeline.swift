@@ -145,6 +145,10 @@ public actor LocalCleanupEngine {
 
     public var isReady: Bool { container != nil }
 
+    public static func hasInstalledFiles() async -> Bool {
+        await A1HubDownloader.hasCachedModel(id: modelID, revision: revision)
+    }
+
     public func prepare(allowDownload: Bool = true) async throws {
         guard container == nil else { return }
         // Keep Vedu's own tokenizer data, added tokens, and chat template. The pinned
@@ -399,6 +403,10 @@ public actor LocalWritingEngine {
     public init() {}
     public var isReady: Bool { container != nil }
 
+    public static func hasInstalledFiles() async -> Bool {
+        await A1HubDownloader.hasCachedModel(id: modelID, revision: revision)
+    }
+
     public func prepare(allowDownload: Bool = true) async throws {
         guard container == nil else { return }
         container = try await loadModelContainer(
@@ -460,6 +468,25 @@ private struct A1HubDownloader: Downloader {
             of: repo, revision: revision ?? "main", matching: patterns,
             localFilesOnly: localFilesOnly,
             progressHandler: { @MainActor progress in progressHandler(progress) })
+    }
+
+    static func hasCachedModel(id: String, revision: String) async -> Bool {
+        do {
+            let root = try await A1HubDownloader(localFilesOnly: true).download(
+                id: id, revision: revision,
+                matching: ["config.json", "tokenizer.json", "*.safetensors"],
+                useLatest: false, progressHandler: { _ in })
+            let files = FileManager.default
+            guard files.fileExists(atPath: root.appendingPathComponent("config.json").path),
+                  files.fileExists(atPath: root.appendingPathComponent("tokenizer.json").path),
+                  let enumerator = files.enumerator(at: root, includingPropertiesForKeys: nil) else {
+                return false
+            }
+            return enumerator.compactMap { $0 as? URL }
+                .contains { $0.pathExtension == "safetensors" }
+        } catch {
+            return false
+        }
     }
 }
 

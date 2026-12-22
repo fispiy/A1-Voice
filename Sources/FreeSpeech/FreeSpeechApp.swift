@@ -53,8 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onShortcutChange = { [weak self] in self?.configureHotKeys() }
         configureHotKeys()
 
-        if !model.firstUseComplete {
+        let defaults = UserDefaults.standard
+        if !model.firstUseComplete && !defaults.bool(forKey: "presentedA1Setup") {
             openSettings()
+            if settingsWindow?.isVisible == true { defaults.set(true, forKey: "presentedA1Setup") }
         }
     }
 
@@ -93,9 +95,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.refreshInsertionAccess()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return true
+    }
+
     private func configureHotKeys() {
         hotKey = nil
         editHotKey = nil
+        dictationMenuItem?.isEnabled = model.canInsert
+        editingMenuItem?.isEnabled = model.canInsert
+        // A modifier-only binding installs a global event monitor. Never start one
+        // until macOS reports an existing Accessibility grant.
+        guard model.canInsert else { return }
         let dictation = model.dictationShortcut
         let editing = model.editingShortcut
         dictationMenuItem?.title = "\(model.hotKeyBehavior == .hold ? "Hold to Dictate" : "Toggle Dictation")  \(dictation.label)"
