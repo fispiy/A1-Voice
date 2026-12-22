@@ -34,9 +34,11 @@ final class FocusedDictationTests: XCTestCase {
 
     func testEditorEvidence() {
         XCTAssertTrue(EditorEvidence.accepts("Editor content. Press Option+F1 for Accessibility Options."))
+        XCTAssertTrue(EditorEvidence.accepts("Untitled-1, preview", knownEditorApplication: true))
         for label in ["", "Search editor content", "Terminal", "Chat input box", "Output",
                       "Debug Console", "Find in source editor"] {
             XCTAssertFalse(EditorEvidence.accepts(label), label)
+            XCTAssertFalse(EditorEvidence.accepts(label, knownEditorApplication: true), label)
         }
     }
 

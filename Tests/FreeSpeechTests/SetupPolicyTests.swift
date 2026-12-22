@@ -37,6 +37,12 @@ final class SetupPolicyTests: XCTestCase {
             hasElement: true, hasWindow: true, hasRange: true))
         XCTAssertTrue(PasteDeliveryGate.permits(role: "AXTextArea", subrole: "",
             hasElement: true, hasWindow: true, hasRange: true))
+        XCTAssertFalse(PasteDeliveryGate.permits(role: "AXGroup", subrole: "",
+            hasElement: true, hasWindow: true, hasRange: false))
+        XCTAssertTrue(PasteDeliveryGate.permits(role: "AXGroup", subrole: "",
+            hasElement: true, hasWindow: true, hasRange: false, allowsGroupWithoutRange: true))
+        XCTAssertFalse(PasteDeliveryGate.permits(role: "AXGroup", subrole: "AXTerminal",
+            hasElement: true, hasWindow: true, hasRange: false, allowsGroupWithoutRange: true))
     }
 
     @MainActor func testPasteConfirmationDelayDoesNotBlockTheMainActor() async {

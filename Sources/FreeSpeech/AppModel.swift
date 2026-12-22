@@ -1008,8 +1008,12 @@ final class AppModel: ObservableObject {
             overlay?.show()
             return
         }
-        if review?.needsReview == true || snapshot.selectedRange == nil
-            || (snapshot.requiresExplicitInsertionReview && confirmBrowserInsertions) {
+        if ReviewDeliveryPolicy.requiresReview(
+            contentNeedsReview: review?.needsReview == true,
+            hasSelectionRange: snapshot.selectedRange != nil,
+            allowsGuardedPaste: snapshot.allowsGuardedPaste,
+            destinationRequiresReview: snapshot.requiresExplicitInsertionReview,
+            confirmRiskyDestinations: confirmBrowserInsertions) {
             if review?.checkEnding == true {
                 reviewReason = "Is the ending complete?"
             } else if review?.changedGrammar == true {
@@ -1019,7 +1023,9 @@ final class AppModel: ObservableObject {
             }
             originalForReview = review?.needsReview == true && final != lastRawTranscript
                 ? lastRawTranscript : nil
-            copyOnlyReview = snapshot.selectedRange == nil
+            copyOnlyReview = ReviewDeliveryPolicy.isCopyOnly(
+                hasSelectionRange: snapshot.selectedRange != nil,
+                allowsGuardedPaste: snapshot.allowsGuardedPaste)
             if copyOnlyReview { reviewReason = "Unverified field · Copy only" }
             pendingInsertionText = final
             pendingInsertionSnapshot = snapshot

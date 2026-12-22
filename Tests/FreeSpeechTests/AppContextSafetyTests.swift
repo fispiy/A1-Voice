@@ -56,6 +56,63 @@ final class AppContextSafetyTests: XCTestCase {
             role: "AXUnknownEditor", subrole: ""))
     }
 
+    func testMissingRangeDoesNotForceChatGPTIntoCopyOnlyReview() {
+        XCTAssertFalse(ReviewDeliveryPolicy.isCopyOnly(
+            hasSelectionRange: false, allowsGuardedPaste: true))
+        XCTAssertFalse(ReviewDeliveryPolicy.isCopyOnly(
+            hasSelectionRange: true, allowsGuardedPaste: false))
+        XCTAssertTrue(ReviewDeliveryPolicy.isCopyOnly(
+            hasSelectionRange: false, allowsGuardedPaste: false))
+        XCTAssertFalse(ReviewDeliveryPolicy.requiresReview(
+            contentNeedsReview: false,
+            hasSelectionRange: false,
+            allowsGuardedPaste: true,
+            destinationRequiresReview: true,
+            confirmRiskyDestinations: false))
+        XCTAssertTrue(ReviewDeliveryPolicy.requiresReview(
+            contentNeedsReview: false,
+            hasSelectionRange: false,
+            allowsGuardedPaste: true,
+            destinationRequiresReview: true,
+            confirmRiskyDestinations: true))
+        XCTAssertTrue(ReviewDeliveryPolicy.requiresReview(
+            contentNeedsReview: true,
+            hasSelectionRange: false,
+            allowsGuardedPaste: true,
+            destinationRequiresReview: false,
+            confirmRiskyDestinations: false))
+    }
+
+    func testEverydayApplicationMatrixDoesNotBecomeCopyOnly() {
+        let destinations: [(String, String, String, Bool)] = [
+            ("ChatGPT", "com.openai.codex", "AXGroup", false),
+            ("Google Docs", "com.google.Chrome", "AXWebArea", false),
+            ("Claude", "com.google.Chrome", "AXTextArea", false),
+            ("Visual Studio Code", "com.microsoft.VSCode", "AXTextArea", false),
+            ("Messages", "com.apple.MobileSMS", "AXTextArea", true),
+            ("Mail", "com.apple.mail", "AXTextArea", true),
+            ("Notes", "com.apple.Notes", "AXTextArea", true),
+            ("Slack", "com.tinyspeck.slackmacgap", "AXTextArea", false),
+            ("Discord", "com.hnc.Discord", "AXTextArea", false),
+            ("TextEdit", "com.apple.TextEdit", "AXTextArea", true)
+        ]
+        for (name, bundle, role, hasRange) in destinations {
+            let guarded = DestinationCapabilityClassifier.allowsGuardedPaste(
+                appName: name, bundleIdentifier: bundle, role: role, subrole: "")
+            XCTAssertFalse(ReviewDeliveryPolicy.isCopyOnly(
+                hasSelectionRange: hasRange, allowsGuardedPaste: guarded), name)
+            XCTAssertFalse(ReviewDeliveryPolicy.requiresReview(
+                contentNeedsReview: false,
+                hasSelectionRange: hasRange,
+                allowsGuardedPaste: guarded,
+                destinationRequiresReview: true,
+                confirmRiskyDestinations: false), name)
+        }
+
+        XCTAssertTrue(ReviewDeliveryPolicy.isCopyOnly(
+            hasSelectionRange: false, allowsGuardedPaste: false))
+    }
+
     func testApplicationOnlyPasteSupportsAppsButBlocksSensitiveDestinations() {
         XCTAssertTrue(DestinationCapabilityClassifier.allowsApplicationOnlyPaste(
             appName: "ChatGPT", bundleIdentifier: "com.openai.codex",
@@ -116,6 +173,17 @@ final class AppContextSafetyTests: XCTestCase {
             appName: "TextEdit", bundleIdentifier: "com.apple.TextEdit", role: "AXTextArea"))
         XCTAssertFalse(DestinationCapabilityClassifier.prefersGuardedPaste(
             appName: "Safari", bundleIdentifier: "com.apple.Safari", role: "AXSecureTextField"))
+    }
+
+    func testCompatibilityGroupPasteIsLimitedToKnownEverydayEditors() {
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsCompatibilityGroupPaste(
+            appName: "ChatGPT", bundleIdentifier: "com.openai.codex"))
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsCompatibilityGroupPaste(
+            appName: "Visual Studio Code", bundleIdentifier: "com.microsoft.VSCode"))
+        XCTAssertTrue(DestinationCapabilityClassifier.allowsCompatibilityGroupPaste(
+            appName: "Google Chrome", bundleIdentifier: "com.google.Chrome"))
+        XCTAssertFalse(DestinationCapabilityClassifier.allowsCompatibilityGroupPaste(
+            appName: "Unknown Utility", bundleIdentifier: "org.example.utility"))
     }
 
     func testCustomShortcutPersistsAndLegacyDefaultMigrates() {

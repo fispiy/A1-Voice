@@ -292,7 +292,9 @@ final class AppContextService {
     ) async -> InsertionResult {
         guard PasteDeliveryGate.permits(role: original.role, subrole: original.subrole,
             hasElement: originalFocusedElement != nil, hasWindow: original.windowElement != nil,
-            hasRange: original.selectedRange != nil) else {
+            hasRange: original.selectedRange != nil,
+            allowsGroupWithoutRange: DestinationCapabilityClassifier.allowsCompatibilityGroupPaste(
+                appName: original.applicationName, bundleIdentifier: original.bundleIdentifier)) else {
             return .held("This field cannot be verified. Copy the draft from A1.")
         }
         let pasteboard = NSPasteboard.general
@@ -394,7 +396,7 @@ final class AppContextService {
             .compactMap { stringAttribute($0, from: element) }
             .joined(separator: " ")
             .lowercased()
-        return EditorEvidence.accepts(labels)
+        return EditorEvidence.accepts(labels, knownEditorApplication: true)
     }
 
     private static func overlayTarget(element: AXUIElement?, range: TextRange?) -> OverlayTarget {
@@ -559,6 +561,19 @@ enum DestinationCapabilityClassifier {
             || accessibilityRole.contains("webarea")
     }
 
+    /// Some Electron composers expose their focused editable surface as AXGroup even though
+    /// the element and window remain stable. Limit that exception to applications whose
+    /// editor behavior A1 explicitly recognizes; arbitrary groups stay in copy-only review.
+    static func allowsCompatibilityGroupPaste(appName: String, bundleIdentifier: String) -> Bool {
+        let identity = "\(appName) \(bundleIdentifier)".lowercased()
+        let supported = [
+            "chatgpt", "com.openai.codex", "codex", "google chrome", "com.google.chrome",
+            "safari", "com.apple.safari", "firefox", "edge", "brave", "arc", "dia",
+            "claude", "slack", "discord", "notion", "vscode", "visual studio code"
+        ]
+        return supported.contains(where: identity.contains)
+    }
+
     /// Chromium renderer controls can omit AXWindow even while their stable element,
     /// renderer PID, frontmost application, role, and identifier remain verifiable.
     /// Permit only the already-narrow guarded-paste path when both captures omit it.
@@ -599,26 +614,46 @@ enum ProcessOwnershipClassifier {
 }
 
 /// Recording a recoverable draft and dispatching a paste require different evidence.
+enum ReviewDeliveryPolicy {
+    static func requiresReview(
+        contentNeedsReview: Bool,
+        hasSelectionRange: Bool,
+        allowsGuardedPaste: Bool,
+        destinationRequiresReview: Bool,
+        confirmRiskyDestinations: Bool
+    ) -> Bool {
+        contentNeedsReview
+            || (!hasSelectionRange && !allowsGuardedPaste)
+            || (destinationRequiresReview && confirmRiskyDestinations)
+    }
+
+    static func isCopyOnly(hasSelectionRange: Bool, allowsGuardedPaste: Bool) -> Bool {
+        !hasSelectionRange && !allowsGuardedPaste
+    }
+}
+
 enum PasteDeliveryGate {
     static func permits(role: String, subrole: String, hasElement: Bool,
-                        hasWindow: Bool, hasRange: Bool) -> Bool {
+                        hasWindow: Bool, hasRange: Bool,
+                        allowsGroupWithoutRange: Bool = false) -> Bool {
         let label = (role + " " + subrole).lowercased()
         guard hasElement, hasWindow || hasRange,
               !["terminal", "secure", "password"].contains(where: label.contains) else { return false }
         switch role {
         case "AXTextArea", "AXTextField", "AXComboBox", "AXWebArea": return true
-        case "AXGroup": return hasRange
+        case "AXGroup": return hasRange || (hasWindow && allowsGroupWithoutRange)
         default: return false
         }
     }
 }
 
 enum EditorEvidence {
-    static func accepts(_ labels: String) -> Bool {
+    static func accepts(_ labels: String, knownEditorApplication: Bool = false) -> Bool {
         let text = labels.lowercased()
         let rejected = ["terminal", "debug", "console", "search", "find", "chat", "input box", "output", "replace"]
         let accepted = ["editor content", "code editor", "source editor", "sourceeditor", "monaco-editor"]
-        return !rejected.contains(where: text.contains) && accepted.contains(where: text.contains)
+        guard !text.isEmpty, !rejected.contains(where: text.contains) else { return false }
+        return accepted.contains(where: text.contains) || knownEditorApplication
     }
 }
 
