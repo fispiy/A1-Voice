@@ -9,7 +9,13 @@ struct TextRange: Equatable {
 
 struct AppContextSnapshot {
     let editorControl: Bool
-    let editorLanguageHint: SourceLanguage?
+    let explicitEditorLabel: Bool
+    let editorLanguages: Set<SourceLanguage>
+    var editorLanguageHint: SourceLanguage? { editorLanguages.count == 1 ? editorLanguages.first : nil }
+    var potentialCodeTarget: Bool {
+        editorControl || SourceLanguage.isEditor(bundleIdentifier)
+            || WebEditorEvidence.knownHost(documentIdentifier)
+    }
     let overlayTarget: OverlayTarget
     let applicationName: String
     let applicationIcon: NSImage?
@@ -37,7 +43,7 @@ struct AppContextSnapshot {
     fileprivate let windowElement: AXUIElement?
 
     var canPreviewCode: Bool {
-        isReadableTarget && !isTerminal && !isSecure && focusedElement != nil
+        explicitEditorLabel && isReadableTarget && !isTerminal && !isSecure && focusedElement != nil
             && windowElement != nil && selectedRange?.length == 0
             && ["AXTextArea", "AXTextField"].contains(role)
     }
@@ -123,11 +129,11 @@ final class AppContextService {
         let editorControl = readable && Self.isEditorControl(
             application: bundle, documentIdentifier: documentIdentifier,
             windowTitle: windowTitle, role: role, element: targetElement)
-        let editorLanguageHint = editorControl
-            ? Self.editorLanguageHint(editorContext: true, window: window) : nil
+        let editorLanguages: Set<SourceLanguage> = editorControl ? Self.editorLanguages(window: window) : []
         return AppContextSnapshot(
             editorControl: editorControl,
-            editorLanguageHint: editorLanguageHint,
+            explicitEditorLabel: editorControl && Self.explicitEditor(targetElement),
+            editorLanguages: editorLanguages,
             overlayTarget: Self.overlayTarget(element: readable ? targetElement : nil, range: range),
             applicationName: appName,
             applicationIcon: application?.icon,
@@ -192,6 +198,9 @@ final class AppContextService {
         guard role == original.role, subrole == original.subrole else {
             return .held("The destination control type changed")
         }
+        if original.explicitEditorLabel && !Self.explicitEditor(currentElement) {
+            return .held("Source editor evidence changed")
+        }
         if original.editorControl && !Self.isEditorControl(
             application: original.bundleIdentifier,
             documentIdentifier: Self.documentIdentifier(
@@ -207,6 +216,9 @@ final class AppContextService {
         if let originalWindow = original.windowElement {
             guard let currentWindow, CFEqual(originalWindow, currentWindow) else {
                 return .held("The destination window is unavailable or changed")
+            }
+            if original.editorControl && Self.editorLanguages(window: currentWindow) != original.editorLanguages {
+                return .held("Editor language evidence changed")
             }
             if original.windowTitle != Self.stringAttribute(kAXTitleAttribute, from: currentWindow) {
                 return .held("The destination view changed")
@@ -442,6 +454,12 @@ final class AppContextService {
 
     // A source tab can stay visible while focus is in VS Code chat or the terminal.
     // Never treat a title alone as proof that generated code can be delivered.
+    private static func explicitEditor(_ element: AXUIElement?) -> Bool {
+        let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXIdentifierAttribute]
+            .compactMap { stringAttribute($0, from: element) }.joined(separator: " ")
+        return EditorEvidence.accepts(labels)
+    }
+
     private static func isEditorControl(
         application: String, documentIdentifier: String?, windowTitle: String?,
         role: String, element: AXUIElement?
@@ -463,11 +481,9 @@ final class AppContextService {
     /// Unsaved VS Code editors have no filename to inspect, but the active editor contributes
     /// a language-specific toolbar action (for example, “Run Python File”). Read only a small,
     /// bounded portion of the current editor window and accept explicit action labels.
-    private static func editorLanguageHint(
-        editorContext: Bool, window: AXUIElement?
-    ) -> SourceLanguage? {
-        guard editorContext, let window else { return nil }
-        var queue = elementsAttribute(kAXChildrenAttribute, from: window)
+    private static func editorLanguages(window: AXUIElement?) -> Set<SourceLanguage> {
+        guard let window else { return [] }
+        var queue = Array(elementsAttribute(kAXChildrenAttribute, from: window).prefix(320))
         var labels: [String] = []
         var index = 0
         while index < queue.count && index < 320 {
@@ -478,10 +494,12 @@ final class AppContextService {
                     labels.append(label)
                 }
             }
-            if let language = EditorLanguageEvidence.detect(labels) { return language }
-            queue.append(contentsOf: elementsAttribute(kAXChildrenAttribute, from: element))
+            if queue.count < 320 {
+                let remaining = 320 - queue.count
+                queue.append(contentsOf: elementsAttribute(kAXChildrenAttribute, from: element).prefix(remaining))
+            }
         }
-        return EditorLanguageEvidence.detect(labels)
+        return EditorLanguageEvidence.matches(labels)
     }
 
     private static func overlayTarget(element: AXUIElement?, range: TextRange?) -> OverlayTarget {
@@ -759,21 +777,31 @@ enum WebEditorEvidence {
         let label = labels.lowercased()
         let rejected = ["terminal", "console", "output", "shell", "search", "find", "chat"]
         guard !rejected.contains(where: label.contains) else { return false }
-        let context = "\(documentIdentifier ?? "") \(windowTitle ?? "")".lowercased()
+        return knownHost(documentIdentifier) || EditorEvidence.accepts(label)
+    }
+
+    static func knownHost(_ document: String?) -> Bool {
+        guard let document, let url = URL(string: document),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host?.lowercased() else { return false }
         let knownHosts = [
             "online-ide.com", "onlineide.pro", "replit.com", "stackblitz.com",
             "codesandbox.io", "github.dev", "vscode.dev", "codepen.io",
             "jsfiddle.net", "onecompiler.com", "programiz.com", "onlinegdb.com",
             "ideone.com"
         ]
-        if knownHosts.contains(where: context.contains) { return true }
-        return EditorEvidence.accepts(label)
+        return knownHosts.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 }
 
 enum EditorLanguageEvidence {
     static func detect(_ labels: [String]) -> SourceLanguage? {
-        let text = labels.joined(separator: " ").lowercased()
+        let found = matches(labels)
+        return found.count == 1 ? found.first : nil
+    }
+
+    static func matches(_ labels: [String]) -> Set<SourceLanguage> {
+        let normalized = labels.map { $0.lowercased() }
         let actions: [(String, SourceLanguage)] = [
             ("run python file", .python),
             ("python 3 change language", .python),
@@ -788,8 +816,9 @@ enum EditorLanguageEvidence {
             ("run go file", .go),
             ("go change language", .go)
         ]
-        let matches = actions.filter { text.contains($0.0) }.map(\.1)
-        return Set(matches).count == 1 ? matches.first : nil
+        return Set(actions.compactMap { action in
+            normalized.contains(where: { $0.contains(action.0) }) ? action.1 : nil
+        })
     }
 }
 

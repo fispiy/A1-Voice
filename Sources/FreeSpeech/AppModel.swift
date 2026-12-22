@@ -471,31 +471,54 @@ final class AppModel: ObservableObject {
                 detectedLanguageLabel = Self.languageLabel(for: transcription)
                 lastRawTranscript = raw
                 liveTranscript = raw
-                // Route code before prose normalization. Commands may be whitespace-only.
+                // Claim a possible source session before attempting any grammar.
+                // No failed code parse can reach normal prose delivery in this route.
                 if requestedMode == .dictation, let originalSnapshot,
                    codeTemplatesEnabled, selectedProfile == .automatic || selectedProfile == .code,
-                   originalSnapshot.editorControl,
-                   speechLanguage == .automatic || speechLanguage == .english,
-                   SourceLanguage.python.command(raw) != nil {
+                   originalSnapshot.potentialCodeTarget || selectedProfile == .code {
                     performanceTrace?.mark(.cleanupSkipped)
-                    let languagePreference = codeLanguage == .automatic
-                        ? (originalSnapshot.editorLanguageHint ?? .automatic) : codeLanguage
-                    guard let language = SourceLanguage.detect(
-                            bundle: originalSnapshot.bundleIdentifier,
-                            document: originalSnapshot.documentIdentifier,
-                            title: originalSnapshot.windowTitle,
-                            preference: languagePreference,
-                            editorContext: originalSnapshot.editorControl),
-                          let snippet = language.command(
-                            raw, preceding: originalSnapshot.contextBefore) else {
-                        holdDraft(raw, outcome: .held, reason: "Choose the source language in Style",
-                                  snapshot: originalSnapshot)
-                        showNotice("Check source file in A1")
+                    @MainActor func recover(_ reason: String) {
+                        self.holdDraft(raw, outcome: .held, reason: reason, snapshot: originalSnapshot)
+                        self.showNotice("Draft in A1 · " + reason)
+                    }
+                    guard originalSnapshot.editorControl else {
+                        recover("Check editor focus")
                         return
                     }
+                    guard transcription.requestedLanguage == .automatic || transcription.requestedLanguage == .english else {
+                        recover("English commands only")
+                        return
+                    }
+                    guard originalSnapshot.editorLanguages.count <= 1,
+                          codeLanguage == .automatic || originalSnapshot.editorLanguageHint == nil
+                            || originalSnapshot.editorLanguageHint == codeLanguage else {
+                        recover("Conflicting languages")
+                        return
+                    }
+                    let preference = codeLanguage == .automatic
+                        ? (originalSnapshot.editorLanguageHint ?? .automatic) : codeLanguage
+                    guard let language = SourceLanguage.detect(
+                        bundle: originalSnapshot.bundleIdentifier, document: originalSnapshot.documentIdentifier,
+                        title: originalSnapshot.windowTitle, preference: preference, editorContext: true) else {
+                        recover("Check source language")
+                        return
+                    }
+                    guard let proposal = language.proposal(raw, preceding: originalSnapshot.contextBefore) else {
+                        recover("Unclear code command")
+                        return
+                    }
+                    // The old header renderer can propose invalid source fragments.
+                    // Fail closed until these constructs have structured scope checks.
+                    guard proposal.safeForEditor(language: language, preceding: originalSnapshot.contextBefore) else {
+                        recover("Check syntax or scope")
+                        return
+                    }
+                    let snippet = proposal.text
                     lastFinalTranscript = snippet
                     liveTranscript = snippet
-                    if CodeDeliveryPolicy.insertsDirectly(
+                    if !proposal.needsReview, !originalSnapshot.requiresExplicitInsertionReview,
+                       SourceLanguage.isEditor(originalSnapshot.bundleIdentifier),
+                       CodeDeliveryPolicy.insertsDirectly(
                         grammarMatched: true,
                         canPreviewCode: originalSnapshot.canPreviewCode,
                         editorControl: originalSnapshot.editorControl) {
@@ -507,7 +530,8 @@ final class AppModel: ObservableObject {
                     }
                     codeReview = true
                     copyOnlyReview = !originalSnapshot.canPreviewCode || !originalSnapshot.editorControl
-                    reviewReason = language.rawValue + (copyOnlyReview ? " · Copy only" : "")
+                    reviewReason = language.rawValue + (copyOnlyReview ? " · Copy only"
+                        : proposal.kind == .inferredMap ? " · Check pairs" : " · Review")
                     originalForReview = raw
                     pendingInsertionText = snippet
                     pendingInsertionSnapshot = originalSnapshot

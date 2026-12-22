@@ -87,9 +87,76 @@ public enum SourceLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public struct CodeProposal: Equatable {
+    public enum Kind: Equatable { case binding, inferredMap, layout, constructor, condition, legacy }
+    public let text: String
+    public let kind: Kind
+    public let needsReview: Bool
+
+    public func safeForEditor(language: SourceLanguage, preceding: String?) -> Bool {
+        guard kind == .constructor else { return true }
+        let line = (preceding ?? "").components(separatedBy: "\n").last ?? ""
+        let header = line.trimmingCharacters(in: .whitespaces)
+        switch language {
+        case .python: return header.hasPrefix("class ") && header.hasSuffix(":")
+        case .javascript, .typescript: return header.hasPrefix("class ") && header.hasSuffix("{")
+        case .swift:
+            return (header.hasPrefix("class ") || header.hasPrefix("struct ")) && header.hasSuffix("{")
+        case .go, .rust, .automatic: return false
+        }
+    }
+}
+
 public extension SourceLanguage {
-    /// Parse a complete utterance only. No key events, file access or evaluator.
+    /// The editor uses this API. Legacy command callers can still abstain on
+    /// demonstratives, where "this ..." may be prose rather than the binding.
+    func proposal(_ raw: String, preceding: String? = nil) -> CodeProposal? {
+        guard self != .automatic, !raw.isEmpty, raw.count <= 180,
+              !raw.contains(where: { $0.isNewline }) else { return nil }
+        let speech = Self.trimSpeech(raw)
+        guard !speech.isEmpty else { return nil }
+        switch BindingParser.parse(speech) {
+        case .binding(let intent) where !Self.structureFirst(speech):
+            guard let code = render(intent) else { return nil }
+            return CodeProposal(text: code, kind: intent.inferredPairs ? .inferredMap : .binding,
+                                needsReview: true)
+        case .ambiguous where !Self.structureFirst(speech): return nil
+        default:
+            if let code = constructorStatement(speech, preceding: preceding) {
+                return CodeProposal(text: code, kind: .constructor, needsReview: true)
+            }
+            if let code = conditionStatement(speech, editorSyntax: true) {
+                return CodeProposal(text: code, kind: .condition, needsReview: true)
+            }
+            guard let code = legacyCommand(raw, preceding: preceding) else { return nil }
+            let layout = code.allSatisfy { $0.isWhitespace }
+            return CodeProposal(text: code, kind: layout ? .layout : .legacy,
+                                needsReview: !layout)
+        }
+    }
+
+    private static func trimSpeech(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        if let last = s.last, ".!?".contains(last) { s.removeLast() }
+        return s
+    }
+
+    private static func structureFirst(_ speech: String) -> Bool {
+        let word = speech.prefix { !$0.isWhitespace }.lowercased()
+        return ["if", "while", "comment", "todo"].contains(word)
+    }
+
     func command(_ raw: String, preceding: String? = nil) -> String? {
+        guard self != .automatic, raw.count <= 180 else { return nil }
+        if case .binding(let intent) = BindingParser.parse(Self.trimSpeech(raw)), intent.deictic { return nil }
+        // Preserve the public alpha command API for its existing clients.
+        if !raw.contains(where: { $0.isNewline }),
+           let old = conditionStatement(Self.trimSpeech(raw)) { return old }
+        return proposal(raw, preceding: preceding)?.text
+    }
+
+    /// Parse a complete utterance only. No key events, file access or evaluator.
+    private func legacyCommand(_ raw: String, preceding: String? = nil) -> String? {
         guard self != .automatic, !raw.isEmpty, raw.count <= 180,
               !raw.contains(where: { $0.isNewline }) else { return nil }
         let unit = self == .go ? "\t" : (self == .javascript || self == .typescript ? "  " : "    ")
@@ -116,14 +183,11 @@ public extension SourceLanguage {
         }
         if let value = loop(speech) { return value }
         if let value = printStatement(speech) { return value }
-        if let value = assignmentStatement(speech) { return value }
         if let value = returnStatement(speech) { return value }
         if let value = importStatement(speech) { return value }
         if let value = classStatement(speech) { return value }
-        if let value = constructorStatement(speech, preceding: preceding) { return value }
         if let value = functionStatement(speech) { return value }
         if let value = callStatement(speech) { return value }
-        if let value = conditionStatement(speech) { return value }
         return commentStatement(speech)
     }
 
@@ -134,9 +198,12 @@ public extension SourceLanguage {
         let value: String
         if args.lowercased() == "hello world" {
             value = "\"Hello World\""
-        } else if args.lowercased() == "x hello world", self == .python {
-            value = "x, \"Hello World\""
-        } else if let spokenIdentifier = identifier(args) {
+        } else if self == .python, words.count > 3,
+                  words.suffix(2).map({ $0.lowercased() }) == ["hello", "world"],
+                  let argument = bindingName(Array(words.dropFirst().dropLast(2))) {
+            value = argument + ", \"Hello World\""
+        } else if !words.dropFirst().contains(where: { $0.lowercased() == "and" }),
+                  let spokenIdentifier = bindingName(Array(words.dropFirst())) {
             value = spokenIdentifier
         } else { return nil }
         switch self {
@@ -148,53 +215,90 @@ public extension SourceLanguage {
         }
     }
 
-    private func assignmentStatement(_ speech: String) -> String? {
-        let lower = speech.lowercased()
-        let separators = [" equals ", " equal to ", " is set to "]
-        guard let separator = separators.compactMap({ token -> (Range<String.Index>, String)? in
-            lower.range(of: token).map { ($0, token) }
-        }).min(by: { $0.0.lowerBound < $1.0.lowerBound }) else { return nil }
+    private func bindingName(_ words: [String]) -> String? {
+        guard (1...12).contains(words.count), words.allSatisfy(BindingParser.validWord) else { return nil }
+        if words.count == 1 {
+            let name = Self.normalizedBindingName(Self.spokenName(words[0]))
+            guard !Self.reservedNames.contains(name.lowercased()) else { return nil }
+            return name
+        }
+        if self == .python || self == .rust { return words.map { $0.lowercased() }.joined(separator: "_") }
+        return words[0].lowercased() + words.dropFirst().map {
+            $0.prefix(1).uppercased() + $0.dropFirst().lowercased()
+        }.joined()
+    }
 
-        var left = String(speech[..<separator.0.lowerBound])
-            .trimmingCharacters(in: .whitespaces)
-        let right = String(speech[separator.0.upperBound...])
-            .trimmingCharacters(in: .whitespaces)
-        var declaration: String?
-        for keyword in ["let", "var", "variable", "const", "set"] {
-            if left.lowercased().hasPrefix(keyword + " ") {
-                declaration = keyword
-                left = String(left.dropFirst(keyword.count + 1))
-                break
+    private func render(_ binding: BindingIntent) -> String? {
+        guard let name = bindingName(binding.words) else { return nil }
+        let declaration = binding.verb
+        let declares = declaration != .assign && declaration != .set
+        func literal(_ text: String) -> String {
+            "\"" + text.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        }
+        func item(_ value: BindingIntent.Atom) -> String? {
+            switch value {
+            case .integer(let n): return String(n)
+            case .boolean(let b): return self == .python ? (b ? "True" : "False") : (b ? "true" : "false")
+            case .symbol(let s): return scalar(s)
             }
         }
-        guard let parsedName = identifier(left) else { return nil }
-        let name = Self.normalizedBindingName(parsedName)
-        let normalizedName = name.lowercased()
-        let dictionaryHint = normalizedName == "dictionary" || normalizedName == "dict"
-            || normalizedName.hasPrefix("dictionary_")
-            || normalizedName.hasPrefix("dict_")
-            || left.lowercased().hasPrefix("dictionary ")
-            || left.lowercased().hasPrefix("dict ")
-        guard let value = dictionaryHint ? dictionaryExpression(right) : expression(right) else {
-            return nil
+        func integer(_ value: BindingIntent.Atom) -> Bool {
+            if case .integer = value { return true }
+            return false
+        }
+        let value: String
+        switch binding.value {
+        case .atom(let a):
+            guard let rendered = item(a) else { return nil }
+            value = rendered
+        case .quoted(let s): value = literal(s)
+        case .binary(let a, let op, let b):
+            guard let x = item(a), let y = item(b) else { return nil }
+            value = "\(x) \(op) \(y)"
+        case .sequence(let items):
+            let rendered = items.compactMap(item)
+            guard items.count == rendered.count else { return nil }
+            let elements = rendered.joined(separator: ", ")
+            switch self {
+            case .rust: value = "vec![\(elements)]"
+            case .go:
+                guard items.allSatisfy(integer) else { return nil }
+                value = "[]int{\(elements)}"
+            default: value = "[\(elements)]"
+            }
+        case .mapping(let pairs):
+            var fields: [String] = []
+            for pair in pairs {
+                guard let rendered = item(pair.value) else { return nil }
+                let key = literal(pair.key)
+                if self == .rust { fields.append("(\(key), \(rendered))") }
+                else if self == .javascript || self == .typescript {
+                    // Computed property syntax avoids object-literal prototype setters.
+                    fields.append(pair.key == "__proto__" ? "[\(key)]: \(rendered)" : "\(key): \(rendered)")
+                } else { fields.append("\(key): \(rendered)") }
+            }
+            let body = fields.joined(separator: ", ")
+            switch self {
+            case .swift: value = "[\(body)]"
+            case .rust: value = "std::collections::HashMap::from([\(body)])"
+            case .go:
+                guard pairs.allSatisfy({ integer($0.value) }) else { return nil }
+                value = "map[string]int{\(body)}"
+            default: value = "{\(body)}"
+            }
         }
         switch self {
-        case .python:
-            return "\(name) = \(value)"
+        case .python: return "\(name) = \(value)"
         case .javascript, .typescript:
-            let keyword = declaration == "var" ? "var" : declaration == "let" ? "let" : declaration == "const" ? "const" : nil
-            return (keyword.map { "\($0) " } ?? "") + "\(name) = \(value);"
+            let prefix = declaration == .constant ? "const " : declaration == .mutable ? "var " : declares ? "let " : ""
+            return "\(prefix)\(name) = \(value);"
         case .swift:
-            let keyword = declaration == "var" ? "var " : declaration == nil || declaration == "set" ? "" : "let "
-            return "\(keyword)\(name) = \(value)"
-        case .rust:
-            let keyword = declaration == nil || declaration == "set" ? "" : "let "
-            return "\(keyword)\(name) = \(value);"
-        case .go:
-            let operator_ = declaration == nil || declaration == "set" ? "=" : ":="
-            return "\(name) \(operator_) \(value)"
-        case .automatic:
-            return nil
+            let prefix = declaration == .mutable ? "var " : declares ? "let " : ""
+            return "\(prefix)\(name) = \(value)"
+        case .rust: return (declares ? "let " : "") + "\(name) = \(value);"
+        case .go: return name + (declares ? " := " : " = ") + value
+        case .automatic: return nil
         }
     }
 
@@ -342,66 +446,7 @@ public extension SourceLanguage {
         return nil
     }
 
-    private func dictionaryExpression(_ source: String) -> String? {
-        var text = source.trimmingCharacters(in: .whitespaces)
-        let lower = text.lowercased()
-        for prefix in ["dictionary of ", "dictionary ", "map of ", "map "] where lower.hasPrefix(prefix) {
-            text = String(text.dropFirst(prefix.count))
-            break
-        }
-        let words = text.replacingOccurrences(of: " and ", with: " ", options: .caseInsensitive)
-            .split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
-        guard words.count >= 2 else { return nil }
-
-        var pairs: [(String, String)] = []
-        if words.first?.lowercased() == "key" {
-            var index = 0
-            while index + 3 < words.count {
-                guard words[index].lowercased() == "key",
-                      words[index + 2].lowercased() == "value",
-                      let key = dictionaryKey(words[index + 1]),
-                      let value = scalar(words[index + 3]) else { return nil }
-                pairs.append((key, value))
-                index += 4
-            }
-            guard pairs.count * 4 == words.count else { return nil }
-        } else {
-            guard words.count.isMultiple(of: 2) else { return nil }
-            var index = 0
-            while index < words.count {
-                guard let key = dictionaryKey(words[index]),
-                      let value = scalar(words[index + 1]) else { return nil }
-                pairs.append((key, value))
-                index += 2
-            }
-        }
-        guard !pairs.isEmpty else { return nil }
-        switch self {
-        case .python:
-            return "{" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "}"
-        case .javascript, .typescript:
-            return "{" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "}"
-        case .swift:
-            return "[" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "]"
-        case .rust:
-            return "std::collections::HashMap::from([" + pairs.map {
-                "(\($0.0), \($0.1))"
-            }.joined(separator: ", ") + "])"
-        case .go:
-            guard pairs.allSatisfy({ Int($0.1) != nil }) else { return nil }
-            return "map[string]int{" + pairs.map { "\($0.0): \($0.1)" }.joined(separator: ", ") + "}"
-        case .automatic: return nil
-        }
-    }
-
-    private func dictionaryKey(_ source: String) -> String? {
-        guard source.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#,
-                           options: .regularExpression) != nil else { return nil }
-        let escaped = source.lowercased().replacingOccurrences(of: "\"", with: "\\\"")
-        return "\"\(escaped)\""
-    }
-
-    private func conditionStatement(_ speech: String) -> String? {
+    private func conditionStatement(_ speech: String, editorSyntax: Bool = false) -> String? {
         let lower = speech.lowercased()
         let keyword: String
         if lower.hasPrefix("if ") { keyword = "if" }
@@ -422,6 +467,10 @@ public extension SourceLanguage {
                 guard let left = identifier(leftText), let right = expression(rightText),
                       !right.hasPrefix("[") else { return nil }
                 let condition = "\(left) \(symbol) \(right)"
+                if editorSyntax {
+                    if self == .javascript || self == .typescript { return "\(keyword) (\(condition)) {" }
+                    if self == .go && keyword == "while" { return "for \(condition) {" }
+                }
                 switch self {
                 case .python: return "\(keyword) \(condition):"
                 case .javascript, .typescript, .swift, .rust, .go:

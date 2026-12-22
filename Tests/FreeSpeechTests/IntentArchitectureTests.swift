@@ -1,0 +1,78 @@
+import XCTest
+@testable import A1Core
+@testable import A1Voice
+
+final class IntentArchitectureTests: XCTestCase {
+    func testRenamingCannotChangeCollectionKind() {
+        for name in ["inventory", "player scores", "settings_by_user", "dictionary", "list", "astral flux", "z9"] {
+            for pairs in ["a one b two", "A one, B two.", "A 1 and B 2"] {
+                let result = SourceLanguage.python.proposal("\(name) equals \(pairs)")
+                XCTAssertEqual(result?.kind, .inferredMap)
+                XCTAssertEqual(result?.needsReview, true)
+                XCTAssertEqual(result?.text, name.replacingOccurrences(of: " ", with: "_") + " = {\"a\": 1, \"b\": 2}")
+            }
+            let sequence = SourceLanguage.python.proposal("\(name) equals 1 2 3")
+            XCTAssertEqual(sequence?.text, name.replacingOccurrences(of: " ", with: "_") + " = [1, 2, 3]")
+        }
+    }
+
+    func testNaturalAssignmentAndExplicitList() {
+        let input = "set player scores to a dictionary with Alice ten and Bob twelve"
+        guard case .binding(let binding) = BindingParser.parse(input) else {
+            return XCTFail("Expected a typed assignment")
+        }
+        XCTAssertEqual(binding.words, ["player", "scores"])
+        XCTAssertFalse(binding.inferredPairs)
+        XCTAssertEqual(binding.value, .mapping([.init(key: "alice", value: .integer(10)),
+                                                 .init(key: "bob", value: .integer(12))]))
+        XCTAssertEqual(SourceLanguage.python.proposal(input)?.text, "player_scores = {\"alice\": 10, \"bob\": 12}")
+        XCTAssertEqual(SourceLanguage.python.command("dictionary equals list A one B two"), "dictionary = [a, 1, b, 2]")
+    }
+
+    func testDemonstrativesRequireReview() {
+        let value = SourceLanguage.python.proposal("This dictionary equals A one, B two, C three.")
+        XCTAssertEqual(value?.text, "this_dictionary = {\"a\": 1, \"b\": 2, \"c\": 3}")
+        XCTAssertEqual(value?.needsReview, true)
+        XCTAssertNil(SourceLanguage.python.command("This list equals one two three"))
+        XCTAssertEqual(SourceLanguage.python.command("print this dictionary"), "print(this_dictionary)")
+    }
+
+    func testPairsAbstainOnBadBoundariesDuplicatesAndHomophones() {
+        for rhs in ["A one B", "a one, A two", "A, one B two", "a one", "a won b two",
+                    "one, two and", "a one, b two then run", "x 1, y to", "a one b 09", "dictionary with"] {
+            XCTAssertNil(SourceLanguage.python.proposal("inventory equals " + rhs), rhs)
+        }
+        XCTAssertNil(SourceLanguage.go.proposal("bag equals a true b false"))
+        XCTAssertNil(SourceLanguage.automatic.proposal("a equals one"))
+    }
+
+    func testBrowserBoundaries() {
+        XCTAssertTrue(WebEditorEvidence.knownHost("https://work.replit.com/example"))
+        XCTAssertFalse(WebEditorEvidence.knownHost("https://example.org/?tab=replit.com"))
+        XCTAssertFalse(WebEditorEvidence.knownHost("https://replit.com.example.org/"))
+        XCTAssertFalse(WebEditorEvidence.isEditor(documentIdentifier: nil, windowTitle: "vscode.dev", role: "AXTextArea", labels: "text input"))
+        XCTAssertEqual(EditorLanguageEvidence.matches(["Run Python File", "TypeScript Change language"]), Set([.python, .typescript]))
+        XCTAssertNil(EditorLanguageEvidence.detect(["Run Python", "File"]))
+    }
+
+    func testGenerativeResultsAreReviewed() {
+        for language in SourceLanguage.allCases where language != .automatic {
+            XCTAssertTrue(language.proposal("inventory equals apple one pear two")?.needsReview == true)
+            XCTAssertEqual(language.proposal("new line")?.text, "\n")
+        }
+        XCTAssertEqual(SourceLanguage.python.proposal("Define self init.", preceding: "    class Knight:")?.text,
+                       "\n        def __init__(self):")
+        XCTAssertNil(SourceLanguage.python.proposal("Can you tell me about this loop?"))
+    }
+}
+
+extension IntentArchitectureTests {
+    func testScopeAndGrammarAreIndependent() throws {
+        let command = try XCTUnwrap(SourceLanguage.python.proposal("define self init", preceding: "class Knight:"))
+        XCTAssertTrue(command.safeForEditor(language: .python, preceding: "class Knight:"))
+        XCTAssertFalse(command.safeForEditor(language: .python, preceding: "if always:"))
+        XCTAssertNil(SourceLanguage.go.proposal("constructor", preceding: ""))
+        let go = try XCTUnwrap(SourceLanguage.go.proposal("constructor", preceding: "type Knight struct {"))
+        XCTAssertFalse(go.safeForEditor(language: .go, preceding: "type Knight struct {"))
+    }
+}
