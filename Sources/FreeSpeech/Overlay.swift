@@ -2,6 +2,16 @@ import SwiftUI
 import AppKit
 import QuartzCore
 
+enum OverlayLayout {
+    static let recordingSize = NSSize(width: 220, height: 44)
+    static let successSize = NSSize(width: 128, height: 44)
+    static let statusSize = NSSize(width: 260, height: 48)
+
+    static func errorText(_ message: String, draftIsSafe: Bool) -> String {
+        draftIsSafe ? "Draft saved in A1" : message
+    }
+}
+
 @MainActor
 final class OverlayController: NSObject {
     private let window: NSPanel
@@ -11,7 +21,7 @@ final class OverlayController: NSObject {
     init(model: AppModel) {
         self.model = model
         window = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 312, height: 56),
+            contentRect: NSRect(origin: .zero, size: OverlayLayout.recordingSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -34,9 +44,9 @@ final class OverlayController: NSObject {
         switch model.state {
         case .reviewingEdit: size = NSSize(width: 520, height: 430)
         case .reviewingInsertion: size = NSSize(width: 500, height: 330)
-        case .error: size = NSSize(width: 380, height: 128)
-        case .success: size = NSSize(width: 148, height: 56)
-        default: size = NSSize(width: 312, height: 56)
+        case .error, .notice: size = OverlayLayout.statusSize
+        case .success: size = OverlayLayout.successSize
+        default: size = OverlayLayout.recordingSize
         }
         window.setContentSize(size)
         position()
@@ -159,41 +169,39 @@ struct VoiceCapsule: View {
 
     @ViewBuilder private var compactCapsule: some View {
         if case .error(let message) = model.state {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 12) {
-                    DestinationAppIcon(
-                        image: model.activeApplicationIcon,
-                        applicationName: model.activeApplication,
-                        size: 28)
-                    ScrollView { Text(message).frame(maxWidth: .infinity, alignment: .leading) }
-                }
-                if let draft = model.pendingDraft, model.errorShowsDraftActions {
-                    HStack {
-                        Spacer()
-                        Button("Discard draft", role: .destructive) { model.discardHeldDraft(draft.id) }
-                        Button("Copy draft") { model.copyHeldDraft(draft.id) }
-                    }
-                }
+            HStack(spacing: 10) {
+                DestinationAppIcon(
+                    image: model.activeApplicationIcon,
+                    applicationName: model.activeApplication,
+                    size: 26)
+                Text(OverlayLayout.errorText(message, draftIsSafe: model.errorShowsDraftActions))
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                    .help(message)
             }
-            .padding(16)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(width: OverlayLayout.statusSize.width, height: OverlayLayout.statusSize.height)
+            .background(A1Brand.ink, in: Capsule())
+            .accessibilityLabel(message)
         } else if case .notice(let message) = model.state {
             HStack(spacing: 10) {
                 DestinationAppIcon(
                     image: model.activeApplicationIcon,
                     applicationName: model.activeApplication,
-                    size: 28)
-                Text(message).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                size: 26)
+                Text(message).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(.white).padding(.horizontal, 18)
-            .frame(height: 56).background(A1Brand.ink, in: Capsule())
+            .foregroundStyle(.white).padding(.horizontal, 12)
+            .frame(width: OverlayLayout.statusSize.width, height: OverlayLayout.statusSize.height)
+            .background(A1Brand.ink, in: Capsule())
         } else {
             HStack(spacing: 12) {
                 if model.state == .success {
                     DestinationAppIcon(
                         image: model.activeApplicationIcon,
                         applicationName: model.activeApplication,
-                        size: 28)
+                        size: 24)
                     Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
                     Text("Inserted").font(.system(size: 15, weight: .semibold))
                 } else {
@@ -201,12 +209,12 @@ struct VoiceCapsule: View {
                         DestinationAppIcon(
                             image: model.activeApplicationIcon,
                             applicationName: model.activeApplication,
-                            size: 36)
+                            size: 28)
                             .overlay(alignment: .bottomTrailing) {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 7, weight: .bold))
                                     .foregroundStyle(A1Brand.ink)
-                                    .frame(width: 13, height: 13)
+                                    .frame(width: 11, height: 11)
                                     .background(.white, in: Circle())
                             }
                     }
@@ -221,10 +229,10 @@ struct VoiceCapsule: View {
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.72))
                         }
-                        LevelMeter(meter: model.meter).frame(maxWidth: .infinity, maxHeight: 40)
+                        LevelMeter(meter: model.meter).frame(maxWidth: .infinity, maxHeight: 30)
                         Button(action: model.stopDictation) {
                             Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(A1Brand.ink).frame(width: 40, height: 40)
+                                .foregroundStyle(A1Brand.ink).frame(width: 30, height: 30)
                                 .background(Color.white, in: Circle())
                         }.accessibilityLabel("Finish dictation")
                     } else {
@@ -235,8 +243,10 @@ struct VoiceCapsule: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white)
-            .padding(.horizontal, model.state == .success ? 20 : 8)
-            .frame(width: model.state == .success ? 136 : 312, height: 56)
+            .padding(.horizontal, model.state == .success ? 14 : 7)
+            .frame(
+                width: model.state == .success ? OverlayLayout.successSize.width : OverlayLayout.recordingSize.width,
+                height: OverlayLayout.recordingSize.height)
             .background(A1Brand.ink, in: Capsule())
         }
     }
@@ -331,11 +341,11 @@ private struct LevelMeter: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(alignment: .center, spacing: 3) {
-            ForEach(0..<24, id: \.self) { index in
+            ForEach(0..<12, id: \.self) { index in
                 let sample = meter.samples.indices.contains(index) ? meter.samples[index] : meter.level
                 Capsule()
-                    .fill(A1Brand.voiceColor(at: Double(index) / 23))
-                    .frame(width: 3, height: max(4, CGFloat(sample) * 38))
+                    .fill(A1Brand.voiceColor(at: Double(index) / 11))
+                    .frame(width: 3, height: max(4, CGFloat(sample) * 28))
                     .animation(reduceMotion ? nil : .linear(duration: 0.06), value: sample)
             }
         }
@@ -382,7 +392,7 @@ private struct ProcessingDots: View {
     @State private var phase = false
     var body: some View {
         HStack(spacing: 5) {
-            ForEach(0..<12, id: \.self) { index in
+            ForEach(0..<8, id: \.self) { index in
                 Capsule().fill(Color.white.opacity(0.55))
                     .frame(width: 3, height: 4)
                     .offset(y: phase ? (index.isMultiple(of: 2) ? -3 : 3) : 0)

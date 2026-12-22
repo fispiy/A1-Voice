@@ -6,6 +6,7 @@ OUTPUT_DIR="$ROOT_DIR/outputs"
 APP_DIR="$OUTPUT_DIR/A1 Voice.app"
 DMG_PATH="$OUTPUT_DIR/A1-Voice.dmg"
 DIST_DIR="$OUTPUT_DIR/A1 Voice Distribution"
+SIGN_IDENTITY="${A1_SIGN_IDENTITY:--}"
 
 cd "$ROOT_DIR"
 CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.build/clang-cache" \
@@ -36,7 +37,7 @@ cp "Resources/A1-logo.svg" "$OUTPUT_DIR/A1-logo.svg"
 cp "Resources/mlx.metallib.provenance.json" "$OUTPUT_DIR/mlx.metallib.provenance.json"
 cp "SOURCE.md" "$OUTPUT_DIR/SOURCE.md"
 
-codesign --force --deep --sign - "$APP_DIR"
+codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
 mkdir -p "$DIST_DIR"

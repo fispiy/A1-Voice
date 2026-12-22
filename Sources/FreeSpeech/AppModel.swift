@@ -1072,7 +1072,10 @@ final class AppModel: ObservableObject {
         cancelDelayedUI()
         errorShowsDraftActions = showsDraftActions
         state = .error(message); overlay?.show()
-        scheduleDismiss(after: 2.5, expected: .error(message), sessionID: activeSessionID)
+        scheduleDismiss(
+            after: showsDraftActions ? 1.25 : 2.5,
+            expected: .error(message),
+            sessionID: activeSessionID)
     }
 
     private func showNotice(_ message: String) {
