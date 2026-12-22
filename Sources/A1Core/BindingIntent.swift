@@ -105,6 +105,13 @@ enum BindingParser {
         }
         if !explicitMap {
             if words.count == 1, let item = atom(words[0], symbols: true) { return accept(.atom(item)) }
+            // “dictionary A equals one two three” carries a map cue in the spoken
+            // binding name but supplies no keys. Do not silently turn that conflict
+            // into a list. An explicit “list” still overrides the cue.
+            if name.count > 1, ["dictionary", "map"].contains(name[0].lowercased()),
+               literals.count == words.count {
+                return .ambiguous
+            }
             if literals.count == words.count { return accept(.sequence(literals)) }
         }
         let keyed = words.count >= 4 && words[0].lowercased() == "key" && words[2].lowercased() == "value"

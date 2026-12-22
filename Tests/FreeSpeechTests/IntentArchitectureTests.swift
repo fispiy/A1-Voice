@@ -29,6 +29,17 @@ final class IntentArchitectureTests: XCTestCase {
         XCTAssertEqual(SourceLanguage.python.command("dictionary equals list A one B two"), "dictionary = [a, 1, b, 2]")
     }
 
+    func testConflictingDictionaryCueDoesNotBecomeAList() {
+        XCTAssertNil(SourceLanguage.python.proposal(
+            "dictionary A equals one two three"))
+        XCTAssertEqual(SourceLanguage.python.proposal(
+            "dictionary A equals list one two three")?.text,
+            "dictionary_a = [1, 2, 3]")
+        XCTAssertEqual(SourceLanguage.python.proposal(
+            "dictionary A equals A one B two C three")?.text,
+            "dictionary_a = {\"a\": 1, \"b\": 2, \"c\": 3}")
+    }
+
     func testDemonstrativesRequireReview() {
         let value = SourceLanguage.python.proposal("This dictionary equals A one, B two, C three.")
         XCTAssertEqual(value?.text, "this_dictionary = {\"a\": 1, \"b\": 2, \"c\": 3}")
@@ -53,6 +64,24 @@ final class IntentArchitectureTests: XCTestCase {
         XCTAssertFalse(WebEditorEvidence.isEditor(documentIdentifier: nil, windowTitle: "vscode.dev", role: "AXTextArea", labels: "text input"))
         XCTAssertEqual(EditorLanguageEvidence.matches(["Run Python File", "TypeScript Change language"]), Set([.python, .typescript]))
         XCTAssertNil(EditorLanguageEvidence.detect(["Run Python", "File"]))
+    }
+
+    func testReviewedAceEditorCanPasteButTerminalCannot() {
+        XCTAssertTrue(HostedEditorReviewEvidence.accepts(
+            documentIdentifier: "https://www.online-ide.com/", role: "AXTextArea",
+            editorControl: true, languageCount: 1, hasSelectionRange: true))
+        XCTAssertFalse(HostedEditorReviewEvidence.accepts(
+            documentIdentifier: "https://www.online-ide.com/", role: "AXTextField",
+            editorControl: true, languageCount: 1, hasSelectionRange: true))
+        XCTAssertFalse(HostedEditorReviewEvidence.accepts(
+            documentIdentifier: "https://replit.com/", role: "AXTextArea",
+            editorControl: true, languageCount: 1, hasSelectionRange: true))
+        XCTAssertFalse(HostedEditorReviewEvidence.accepts(
+            documentIdentifier: "https://www.online-ide.com/", role: "AXTextArea",
+            editorControl: true, languageCount: 2, hasSelectionRange: true))
+        XCTAssertFalse(HostedEditorReviewEvidence.accepts(
+            documentIdentifier: "https://www.online-ide.com/", role: "AXTextArea",
+            editorControl: true, languageCount: 1, hasSelectionRange: false))
     }
 
     func testGenerativeResultsAreReviewed() {

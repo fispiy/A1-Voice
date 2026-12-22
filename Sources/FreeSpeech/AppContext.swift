@@ -130,9 +130,16 @@ final class AppContextService {
             application: bundle, documentIdentifier: documentIdentifier,
             windowTitle: windowTitle, role: role, element: targetElement)
         let editorLanguages: Set<SourceLanguage> = editorControl ? Self.editorLanguages(window: window) : []
+        let explicitEditorLabel = editorControl && (
+            Self.explicitEditor(targetElement)
+                || HostedEditorReviewEvidence.accepts(
+                    documentIdentifier: documentIdentifier, role: role,
+                    editorControl: editorControl, languageCount: editorLanguages.count,
+                    hasSelectionRange: range != nil)
+        )
         return AppContextSnapshot(
             editorControl: editorControl,
-            explicitEditorLabel: editorControl && Self.explicitEditor(targetElement),
+            explicitEditorLabel: explicitEditorLabel,
             editorLanguages: editorLanguages,
             overlayTarget: Self.overlayTarget(element: readable ? targetElement : nil, range: range),
             applicationName: appName,
@@ -198,33 +205,42 @@ final class AppContextService {
         guard role == original.role, subrole == original.subrole else {
             return .held("The destination control type changed")
         }
-        if original.explicitEditorLabel && !Self.explicitEditor(currentElement) {
-            return .held("Source editor evidence changed")
-        }
-        if original.editorControl && !Self.isEditorControl(
+        let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement)
+        let currentDocumentIdentifier = Self.documentIdentifier(
+            window: currentWindow, element: currentElement)
+        let currentWindowTitle = Self.stringAttribute(kAXTitleAttribute, from: currentWindow)
+        let currentEditorControl = Self.isEditorControl(
             application: original.bundleIdentifier,
-            documentIdentifier: Self.documentIdentifier(
-                window: Self.elementAttribute(kAXWindowAttribute, from: currentElement),
-                element: currentElement),
-            windowTitle: Self.stringAttribute(
-                kAXTitleAttribute,
-                from: Self.elementAttribute(kAXWindowAttribute, from: currentElement)),
-            role: role, element: currentElement) {
+            documentIdentifier: currentDocumentIdentifier,
+            windowTitle: currentWindowTitle,
+            role: role, element: currentElement)
+        if original.editorControl && !currentEditorControl {
             return .held("Editor focus changed")
         }
-        let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement)
+        let currentEditorLanguages = currentEditorControl ? Self.editorLanguages(window: currentWindow) : []
+        let currentExplicitEditor = currentEditorControl && (
+            Self.explicitEditor(currentElement)
+                || HostedEditorReviewEvidence.accepts(
+                    documentIdentifier: currentDocumentIdentifier, role: role,
+                    editorControl: currentEditorControl,
+                    languageCount: currentEditorLanguages.count,
+                    hasSelectionRange: Self.rangeAttribute(
+                        kAXSelectedTextRangeAttribute, from: currentElement) != nil)
+        )
+        if original.explicitEditorLabel && !currentExplicitEditor {
+            return .held("Source editor evidence changed")
+        }
         if let originalWindow = original.windowElement {
             guard let currentWindow, CFEqual(originalWindow, currentWindow) else {
                 return .held("The destination window is unavailable or changed")
             }
-            if original.editorControl && Self.editorLanguages(window: currentWindow) != original.editorLanguages {
+            if original.editorControl && currentEditorLanguages != original.editorLanguages {
                 return .held("Editor language evidence changed")
             }
-            if original.windowTitle != Self.stringAttribute(kAXTitleAttribute, from: currentWindow) {
+            if original.windowTitle != currentWindowTitle {
                 return .held("The destination view changed")
             }
-            if original.documentIdentifier != Self.documentIdentifier(
-                window: currentWindow, element: currentElement) {
+            if original.documentIdentifier != currentDocumentIdentifier {
                 return .held("The destination document changed")
             }
         } else if !DestinationCapabilityClassifier.allowsWindowlessRevalidation(
@@ -791,6 +807,22 @@ enum WebEditorEvidence {
             "ideone.com"
         ]
         return knownHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+}
+
+/// A small reviewed allowlist for hosted editors whose focused source control and
+/// terminal are distinguishable through macOS Accessibility. This authorizes the
+/// existing preview-and-guarded-paste path, never direct insertion.
+enum HostedEditorReviewEvidence {
+    static func accepts(
+        documentIdentifier: String?, role: String, editorControl: Bool,
+        languageCount: Int, hasSelectionRange: Bool
+    ) -> Bool {
+        guard editorControl, role == "AXTextArea", languageCount == 1,
+              hasSelectionRange, let documentIdentifier,
+              let url = URL(string: documentIdentifier),
+              let host = url.host?.lowercased() else { return false }
+        return host == "online-ide.com" || host.hasSuffix(".online-ide.com")
     }
 }
 
