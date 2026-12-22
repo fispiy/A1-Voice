@@ -494,6 +494,16 @@ final class AppModel: ObservableObject {
                     }
                     lastFinalTranscript = snippet
                     liveTranscript = snippet
+                    if CodeDeliveryPolicy.insertsDirectly(
+                        grammarMatched: true,
+                        canPreviewCode: originalSnapshot.canPreviewCode,
+                        editorControl: originalSnapshot.editorControl) {
+                        await finish(
+                            snippet, sessionID: id, snapshot: originalSnapshot,
+                            mode: .dictation, preserveCodeWhitespace: true,
+                            directVerifiedCode: true)
+                        return
+                    }
                     codeReview = true
                     copyOnlyReview = !originalSnapshot.canPreviewCode || !originalSnapshot.editorControl
                     reviewReason = language.rawValue + (copyOnlyReview ? " · Copy only" : "")
@@ -994,10 +1004,13 @@ final class AppModel: ObservableObject {
         return name
     }
 
-    private func finish(_ text: String, sessionID: UUID, snapshot: AppContextSnapshot,
-                        mode: Mode, review: DictationPolish.Result? = nil) async {
+    private func finish(
+        _ text: String, sessionID: UUID, snapshot: AppContextSnapshot,
+        mode: Mode, review: DictationPolish.Result? = nil,
+        preserveCodeWhitespace: Bool = false, directVerifiedCode: Bool = false
+    ) async {
         guard activeSessionID == sessionID else { return }
-        let final = mode == .edit && resolvedProfile == .code
+        let final = preserveCodeWhitespace || (mode == .edit && resolvedProfile == .code)
             ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !final.isEmpty else { dismissSilently(); return }
         liveTranscript = final
@@ -1011,7 +1024,7 @@ final class AppModel: ObservableObject {
             overlay?.show()
             return
         }
-        if ReviewDeliveryPolicy.requiresReview(
+        if !directVerifiedCode && ReviewDeliveryPolicy.requiresReview(
             contentNeedsReview: review?.needsReview == true,
             hasSelectionRange: snapshot.selectedRange != nil,
             allowsGuardedPaste: snapshot.allowsGuardedPaste,

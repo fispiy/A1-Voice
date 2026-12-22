@@ -83,6 +83,17 @@ final class AppContextSafetyTests: XCTestCase {
             confirmRiskyDestinations: false))
     }
 
+    func testVerifiedClosedGrammarCodeInsertsWithoutPreview() {
+        XCTAssertTrue(CodeDeliveryPolicy.insertsDirectly(
+            grammarMatched: true, canPreviewCode: true, editorControl: true))
+        XCTAssertFalse(CodeDeliveryPolicy.insertsDirectly(
+            grammarMatched: false, canPreviewCode: true, editorControl: true))
+        XCTAssertFalse(CodeDeliveryPolicy.insertsDirectly(
+            grammarMatched: true, canPreviewCode: false, editorControl: true))
+        XCTAssertFalse(CodeDeliveryPolicy.insertsDirectly(
+            grammarMatched: true, canPreviewCode: true, editorControl: false))
+    }
+
     func testEverydayApplicationMatrixDoesNotBecomeCopyOnly() {
         let destinations: [(String, String, String, Bool)] = [
             ("ChatGPT", "com.openai.codex", "AXGroup", false),

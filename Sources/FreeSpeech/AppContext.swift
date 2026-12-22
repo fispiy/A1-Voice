@@ -668,6 +668,14 @@ enum ReviewDeliveryPolicy {
     }
 }
 
+enum CodeDeliveryPolicy {
+    static func insertsDirectly(
+        grammarMatched: Bool, canPreviewCode: Bool, editorControl: Bool
+    ) -> Bool {
+        grammarMatched && canPreviewCode && editorControl
+    }
+}
+
 enum PasteDeliveryGate {
     static func permits(role: String, subrole: String, hasElement: Bool,
                         hasWindow: Bool, hasRange: Bool,
