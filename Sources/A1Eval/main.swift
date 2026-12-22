@@ -148,10 +148,13 @@ private struct A1Eval {
                 veduMilliseconds: 0, status: "ok", error: nil)
         }
         guard let cleanup else {
+            let polished = DictationPolish.polish(
+                raw: raw, cleaned: deterministic, english: true, profile: profile)
             return Prediction(
                 id: item.id, intendedText: item.intendedText, domain: item.domain,
                 rawTranscript: raw, deterministicPrediction: deterministic, modelCandidate: nil,
-                prediction: deterministic, cleanupDecision: "deterministic_only", requestedLanguage: language.rawValue,
+                prediction: polished.text, cleanupDecision: "deterministic_only",
+                requestedLanguage: language.rawValue,
                 detectedLanguage: transcription.detectedLanguageCode,
                 languageConfidence: transcription.detectionConfidence,
                 asrMilliseconds: asrMS, deterministicMilliseconds: basicMS,
@@ -161,11 +164,14 @@ private struct A1Eval {
         do {
             let result = try await cleanup.cleanDetailed(
                 raw, profile: profile, vocabulary: [], modelPolicy: .always)
+            let polished = DictationPolish.polish(
+                raw: raw, cleaned: result.final, english: true, profile: profile)
             return Prediction(
                 id: item.id, intendedText: item.intendedText, domain: item.domain,
                 rawTranscript: raw, deterministicPrediction: deterministic,
-                modelCandidate: result.modelCandidate, prediction: result.final,
-                cleanupDecision: result.decision.rawValue, requestedLanguage: language.rawValue,
+                modelCandidate: result.modelCandidate, prediction: polished.text,
+                cleanupDecision: result.decision.rawValue,
+                requestedLanguage: language.rawValue,
                 detectedLanguage: transcription.detectedLanguageCode,
                 languageConfidence: transcription.detectionConfidence,
                 asrMilliseconds: asrMS, deterministicMilliseconds: basicMS,

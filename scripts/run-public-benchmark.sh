@@ -2,13 +2,17 @@
 set -euo pipefail
 
 ROOT_DIR="${0:A:h:h}"
-ENV_DIR="$ROOT_DIR/work/benchmark-env"
+PYTHON_BIN="${A1_BENCHMARK_PYTHON:-/usr/bin/python3}"
+PYTHON_TAG="$($PYTHON_BIN -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+ENV_DIR="$ROOT_DIR/work/benchmark-env-$PYTHON_TAG"
 DATA_DIR="$ROOT_DIR/work/voice-arena-public"
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
 RESULT_DIR="$ROOT_DIR/work/benchmarks/$RUN_ID"
 
 cd "$ROOT_DIR"
-python3 -m venv "$ENV_DIR"
+if [[ ! -x "$ENV_DIR/bin/pip" ]]; then
+  "$PYTHON_BIN" -m venv "$ENV_DIR"
+fi
 "$ENV_DIR/bin/pip" install --quiet -r benchmarks/requirements.txt
 "$ENV_DIR/bin/python" scripts/prepare-voice-arena.py
 

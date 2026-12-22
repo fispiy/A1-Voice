@@ -45,7 +45,8 @@ final class SetupPolicyTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
             heartbeat = true
         }
-        XCTAssertTrue(await PasteConfirmationDelay.wait(milliseconds: 40))
+        let completed = await PasteConfirmationDelay.wait(milliseconds: 40)
+        XCTAssertTrue(completed)
         await pulse.value
         XCTAssertTrue(heartbeat)
     }
