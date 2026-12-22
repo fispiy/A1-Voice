@@ -112,9 +112,9 @@ final class AppContextService {
             windowElement: window)
     }
 
-    /// Commits once through Accessibility, but only if the original destination is still provably focused.
-    /// Clipboard fallback is deliberately excluded until an app-specific integration can prove its outcome.
-    func insert(_ text: String, into original: AppContextSnapshot, editing: Bool) -> InsertionResult {
+    /// Perform at most one delivery. Only a verified direct write reports .inserted.
+    func insert(_ text: String, into original: AppContextSnapshot, editing: Bool,
+                trace: PipelineTrace? = nil) -> InsertionResult {
         guard !text.isEmpty else { return .held("The draft was empty") }
         guard !original.isSecure else { return .held("The original destination was protected") }
         guard !original.isTerminal else { return .held("Terminal drafts require review") }
@@ -167,10 +167,17 @@ final class AppContextService {
             guard !editing, original.allowsGuardedPaste else {
                 return .unsupported("This field does not expose a verifiable selection range")
             }
-            return Self.guardedPaste(text, into: original, focusedElement: currentElement)
+            return Self.guardedPaste(text, into: original, focusedElement: currentElement, trace: trace)
         }
         guard let currentRange = Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: currentElement),
               originalRange == currentRange else { return .held("The caret or selection moved") }
+        let count = Self.intAttribute(kAXNumberOfCharactersAttribute, from: currentElement)
+        let nearby = Self.context(around: currentRange, characterCount: count, element: currentElement)
+        guard DeliverySafety.unchanged(original.characterCount, count),
+              DeliverySafety.unchanged(original.contextBefore, nearby.before),
+              DeliverySafety.unchanged(original.contextAfter, nearby.after) else {
+            return .held("Text around the caret changed")
+        }
         if editing || originalRange.length > 0 {
             guard original.selectedText == Self.stringAttribute(kAXSelectedTextAttribute, from: currentElement) else {
                 return .held("The selected text changed")
@@ -186,7 +193,7 @@ final class AppContextService {
                appName: original.applicationName,
                bundleIdentifier: original.bundleIdentifier,
                role: original.role) {
-            return Self.guardedPaste(text, into: original, focusedElement: currentElement)
+            return Self.guardedPaste(text, into: original, focusedElement: currentElement, trace: trace)
         }
 
         var settable = DarwinBoolean(false)
@@ -194,10 +201,11 @@ final class AppContextService {
             currentElement, kAXSelectedTextAttribute as CFString, &settable) == .success,
             settable.boolValue else {
             if !editing, original.allowsGuardedPaste {
-                return Self.guardedPaste(text, into: original, focusedElement: currentElement)
+                return Self.guardedPaste(text, into: original, focusedElement: currentElement, trace: trace)
             }
             return .unsupported("Direct insertion is unsupported in this field")
         }
+        trace?.mark(.accessibilityWriteAttempted)
         let writeError = AXUIElementSetAttributeValue(
             currentElement, kAXSelectedTextAttribute as CFString, text as CFString)
         guard writeError == .success else {
@@ -229,7 +237,7 @@ final class AppContextService {
     /// exposing AXSelectedTextRange. For those explicitly classified destinations, paste is
     /// safer than replacing AXValue: it preserves the editor's own Markdown and undo model.
     private static func guardedPaste(
-        _ text: String, into original: AppContextSnapshot, focusedElement originalFocusedElement: AXUIElement
+        _ text: String, into original: AppContextSnapshot, focusedElement originalFocusedElement: AXUIElement, trace: PipelineTrace?
     ) -> InsertionResult {
         let pasteboard = NSPasteboard.general
         let savedItems = pasteboard.pasteboardItems?.map(PasteboardItemSnapshot.init)
@@ -252,6 +260,12 @@ final class AppContextService {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        guard pasteboard.changeCount == a1ChangeCount,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == original.processIdentifier,
+              let focused = focusedElement(), CFEqual(focused, originalFocusedElement) else {
+            return .held("The field or clipboard changed before pasting")
+        }
+        trace?.mark(.pasteAttempted)
         keyDown.postToPid(original.processIdentifier)
         keyUp.postToPid(original.processIdentifier)
 
@@ -262,7 +276,7 @@ final class AppContextService {
               app.processIdentifier == original.processIdentifier,
               let currentElement = focusedElement(),
               CFEqual(currentElement, originalFocusedElement) else {
-            return .uncertain("The destination changed while Codex handled the paste")
+            return .uncertain("The destination changed during paste")
         }
         return .insertedUnverified
     }

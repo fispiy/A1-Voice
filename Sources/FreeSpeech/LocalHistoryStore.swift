@@ -9,21 +9,37 @@ final class LocalHistoryStore {
     private var database: OpaquePointer?
     private let key: SymmetricKey?
     private let retentionLimit = 50
+    private(set) var isAvailable = false
+
+    private static var defaultRoot: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("A1Voice", isDirectory: true)
+    }
+
+    static var hasSavedDatabase: Bool {
+        FileManager.default.fileExists(atPath: defaultRoot.appendingPathComponent("history-v2.sqlite3").path)
+    }
 
     convenience init() {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("A1Voice", isDirectory: true)
-        self.init(rootURL: root)
+        self.init(rootURL: Self.defaultRoot)
     }
 
     init(rootURL root: URL) {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
-        self.key = Self.loadOrCreateFileKey(at: root.appendingPathComponent("history-v2.key"))
+        let keyURL = root.appendingPathComponent("history-v2.key")
+        let databaseURL = root.appendingPathComponent("history-v2.sqlite3")
+        if FileManager.default.fileExists(atPath: databaseURL.path),
+           !FileManager.default.fileExists(atPath: keyURL.path) {
+            self.key = nil
+            return
+        }
+        self.key = Self.loadOrCreateFileKey(at: keyURL)
+        guard self.key != nil else { return }
         // Keep the older Keychain-encrypted database untouched. Development signatures
         // change on every local build, which made macOS repeatedly request the login
         // password. Version 2 uses a private, local file key and never queries Keychain.
-        open(root.appendingPathComponent("history-v2.sqlite3"))
+        open(databaseURL)
     }
 
     init(databaseURL: URL, key: SymmetricKey) {
@@ -34,16 +50,17 @@ final class LocalHistoryStore {
     private func open(_ url: URL) {
         guard sqlite3_open(url.path, &database) == SQLITE_OK,
               sqlite3_exec(database, "CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, created REAL NOT NULL, app TEXT NOT NULL, profile TEXT NOT NULL, words INTEGER NOT NULL, cipher TEXT NOT NULL)", nil, nil, nil) == SQLITE_OK else { return }
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        _ = prune()
+        guard Self.protectFile(url), key != nil else { return }
+        isAvailable = prune()
     }
 
     deinit { sqlite3_close(database) }
 
     func load(limit: Int = 50) -> [TranscriptRecord] {
+        guard isAvailable, let database, limit > 0 else { return [] }
         var statement: OpaquePointer?
-        sqlite3_prepare_v2(database, "SELECT id, created, app, profile, words, cipher FROM history ORDER BY created DESC LIMIT ?", -1, &statement, nil)
-        sqlite3_bind_int(statement, 1, Int32(limit))
+        guard sqlite3_prepare_v2(database, "SELECT id, created, app, profile, words, cipher FROM history ORDER BY created DESC LIMIT ?", -1, &statement, nil) == SQLITE_OK else { return [] }
+        sqlite3_bind_int(statement, 1, Int32(min(limit, retentionLimit)))
         defer { sqlite3_finalize(statement) }
         var result: [TranscriptRecord] = []
         while sqlite3_step(statement) == SQLITE_ROW {
@@ -64,7 +81,7 @@ final class LocalHistoryStore {
 
     @discardableResult
     func save(_ record: TranscriptRecord) -> Bool {
-        guard let database, let cipher = encrypt(record.text),
+        guard isAvailable, let database, let cipher = encrypt(record.text),
               sqlite3_exec(database, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, "INSERT OR REPLACE INTO history VALUES (?, ?, ?, ?, ?, ?)", -1, &statement, nil) == SQLITE_OK else {
@@ -87,7 +104,10 @@ final class LocalHistoryStore {
     }
 
     @discardableResult
-    func clear() -> Bool { sqlite3_exec(database, "DELETE FROM history", nil, nil, nil) == SQLITE_OK }
+    func clear() -> Bool {
+        guard isAvailable, let database else { return false }
+        return sqlite3_exec(database, "DELETE FROM history", nil, nil, nil) == SQLITE_OK
+    }
 
     private func prune() -> Bool {
         guard let database else { return false }
@@ -108,10 +128,24 @@ final class LocalHistoryStore {
         return String(data: clear, encoding: .utf8)
     }
 
+    /// Reapply the file policy on reopen, including upgrades from 0.3.2.
+    private static func protectFile(_ url: URL) -> Bool {
+        do {
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var target = url
+            try target.setResourceValues(values)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private static func loadOrCreateFileKey(at url: URL) -> SymmetricKey? {
         let files = FileManager.default
         if files.fileExists(atPath: url.path) {
-            guard let data = try? Data(contentsOf: url), data.count == 32 else { return nil }
+            guard protectFile(url), let data = try? Data(contentsOf: url), data.count == 32 else { return nil }
             return SymmetricKey(data: data)
         }
 
@@ -122,14 +156,9 @@ final class LocalHistoryStore {
         let data = Data(bytes)
         do {
             try data.write(to: url, options: [.atomic])
-            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var mutableURL = url
-            try mutableURL.setResourceValues(values)
+            guard protectFile(url) else { return nil }
             return SymmetricKey(data: data)
         } catch {
-            try? files.removeItem(at: url)
             return nil
         }
     }

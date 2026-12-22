@@ -153,11 +153,11 @@ struct VoiceCapsule: View {
                     Image(systemName: "exclamationmark.circle")
                     ScrollView { Text(message).frame(maxWidth: .infinity, alignment: .leading) }
                 }
-                if model.pendingDraft != nil && model.errorShowsDraftActions {
+                if let draft = model.pendingDraft, model.errorShowsDraftActions {
                     HStack {
                         Spacer()
-                        Button("Discard draft", role: .destructive, action: model.discardPendingDraft)
-                        Button("Copy draft", action: model.copyPendingDraft)
+                        Button("Discard draft", role: .destructive) { model.discardHeldDraft(draft.id) }
+                        Button("Copy draft") { model.copyHeldDraft(draft.id) }
                     }
                 }
             }

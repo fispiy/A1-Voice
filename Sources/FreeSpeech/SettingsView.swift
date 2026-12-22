@@ -125,8 +125,31 @@ private struct HomePage: View {
             VStack(alignment: .leading, spacing: 24) {
                 VoiceHero(model: model, pressing: $pressing)
 
+                if let draft = model.recentUnverified {
+                    HStack(spacing: 12) {
+                        Image(systemName: "doc.on.clipboard")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Check the paste in " + draft.destination).font(.headline)
+                            Text("A1 could not verify this paste. A copy is available for two minutes.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Copy again") {
+                            if model.copy(draft.text) { model.dismissUnverified(draft.id) }
+                        }
+                        Button("Dismiss") { model.dismissUnverified(draft.id) }
+                    }
+                    .padding(14).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 11))
+                }
                 if let draft = model.pendingDraft {
                     HeldDraftCard(model: model, draft: draft)
+                    if model.heldDrafts.items.count > 1 {
+                        DisclosureGroup("Earlier held drafts (\(model.heldDrafts.items.count - 1))") {
+                            ForEach(Array(model.heldDrafts.items.dropFirst())) { previous in
+                                HeldDraftCard(model: model, draft: previous)
+                            }
+                        }
+                    }
                 }
 
                 HStack(spacing: 14) {
@@ -270,15 +293,15 @@ private struct HeldDraftCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Draft held for \(draft.destination)").font(.system(size: 17, weight: .semibold))
+                Text(draft.outcome == .uncertain ? "Check " + draft.destination + " before copying" : "Draft held for " + draft.destination).font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Text(draft.reason).font(.caption).foregroundStyle(.secondary)
             }
             Text(draft.text).font(.system(size: 17)).lineSpacing(3).textSelection(.enabled)
             HStack {
                 Spacer()
-                Button("Discard", role: .destructive, action: model.discardPendingDraft)
-                Button("Copy draft", action: model.copyPendingDraft)
+                Button("Discard", role: .destructive) { model.discardHeldDraft(draft.id) }
+                Button("Copy and dismiss") { model.copyHeldDraft(draft.id) }
                     .buttonStyle(.borderedProminent).tint(A1Brand.ink)
             }
         }
@@ -580,6 +603,7 @@ private struct PackLine: View {
 
 private struct PreferencesPage: View {
     @ObservedObject var model: AppModel
+    @State private var confirmClear = false
     let refreshPermissions: () -> Void
     @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var accessibility = AXIsProcessTrusted()
@@ -613,9 +637,19 @@ private struct PreferencesPage: View {
                 }
                 SettingSection("History") {
                     Toggle("Save dictations on this Mac", isOn: $model.historyEnabled)
-                    Text("Encrypted with a private key stored only in A1’s local Application Support folder.")
+                    Text("A1 keeps up to 50 encrypted transcripts. Turning history off stops new saves and keeps earlier entries.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if !model.history.isEmpty { Button("Clear history", role: .destructive, action: model.clearHistory) }
+                    if let issue = model.historyError {
+                        Label(issue, systemImage: "exclamationmark.triangle")
+                    }
+                    Button("Clear saved history…", role: .destructive) { confirmClear = true }
+                        .confirmationDialog("Clear saved history on this Mac?", isPresented: $confirmClear,
+                                            titleVisibility: .visible) {
+                            Button("Clear saved history", role: .destructive, action: model.clearHistory)
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("This permanently removes saved entries in the current history database. Held drafts stay available.")
+                        }
                 }
                 SettingSection("Permissions") {
                     PermissionLine(title: "Microphone", allowed: microphone == .authorized) {

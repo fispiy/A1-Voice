@@ -4,6 +4,47 @@ import XCTest
 @testable import A1Voice
 
 final class LocalHistoryStoreTests: XCTestCase {
+    func testReopenRepairsBothBackupExclusionsWithoutLosingHistory() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            let store = LocalHistoryStore(rootURL: root)
+            XCTAssertTrue(store.save(TranscriptRecord(text: "fixture", createdAt: Date())))
+        }
+        let names = ["history-v2.key", "history-v2.sqlite3"]
+        for name in names {
+            var url = root.appendingPathComponent(name)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = false
+            try url.setResourceValues(values)
+        }
+        let reopened = LocalHistoryStore(rootURL: root)
+        XCTAssertEqual(reopened.load().first?.text, "fixture")
+        for name in names {
+            let url = root.appendingPathComponent(name)
+            let values = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
+            XCTAssertEqual(values.isExcludedFromBackup, true)
+        }
+    }
+
+    func testMissingKeyPreservesExistingDatabase() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            let store = LocalHistoryStore(rootURL: root)
+            XCTAssertTrue(store.save(TranscriptRecord(text: "fixture", createdAt: Date())))
+        }
+        let key = root.appendingPathComponent("history-v2.key")
+        let db = root.appendingPathComponent("history-v2.sqlite3")
+        let before = try Data(contentsOf: db)
+        try FileManager.default.removeItem(at: key)
+        let reopened = LocalHistoryStore(rootURL: root)
+        XCTAssertFalse(reopened.isAvailable)
+        XCTAssertFalse(reopened.clear())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: key.path))
+        XCTAssertEqual(try Data(contentsOf: db), before)
+    }
+
     func testFileKeyHistorySurvivesRelaunchWithoutKeychain() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("a1-history-file-key-\(UUID().uuidString)", isDirectory: true)

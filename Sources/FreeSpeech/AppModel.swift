@@ -38,7 +38,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var cleanupPack: PackState = .notInstalled
     @Published private(set) var creatorPack: PackState = .notInstalled
     @Published private(set) var activeApplication = "No app selected"
-    @Published private(set) var pendingDraft: PendingDraft?
+    @Published private(set) var heldDrafts = DraftShelf<PendingDraft>()
+    var pendingDraft: PendingDraft? { heldDrafts.items.first }
+    @Published private(set) var recentUnverified: PendingDraft?
+    private var unverifiedExpiry: DispatchWorkItem?
     @Published private(set) var recentSuccessfulText: String?
     @Published private(set) var lastRawTranscript = ""
     @Published private(set) var lastFinalTranscript = ""
@@ -234,7 +237,7 @@ final class AppModel: ObservableObject {
         hotKeyBehavior == .hold ? beginHoldDictation() : toggleDictation()
     }
     func dictationHotKeyReleased() {
-        guard holdSessionID == activeSessionID, isListening else { return }
+        guard DeliverySafety.ownsRelease(hold: holdSessionID, active: activeSessionID), isListening else { return }
         holdSessionID = nil
         stopDictation()
     }
@@ -265,10 +268,10 @@ final class AppModel: ObservableObject {
         pipelineTask = Task {
             do {
                 let transcription = try await asr.transcribeDetailed(url, language: speechLanguage)
-                performanceTrace?.mark(.asrComplete)
                 let raw = transcription.text
                 try? FileManager.default.removeItem(at: url)
                 guard !Task.isCancelled, activeSessionID == id else { return }
+                performanceTrace?.mark(.asrComplete)
                 guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     lastRawTranscript = ""
                     liveTranscript = ""
@@ -287,18 +290,19 @@ final class AppModel: ObservableObject {
                         instruction: raw,
                         profile: resolvedProfile)
                 } else {
-                    state = .cleaning
                     do {
                         if transcription.allowsEnglishCleanup,
                            CleanupRouting.shouldRunModel(on: raw), cleanupPack == .ready {
+                            state = .cleaning
                             performanceTrace?.mark(.cleanupEntered)
                             output = try await cleanup.clean(
                                 raw, profile: resolvedProfile, vocabulary: vocabulary)
+                            guard !Task.isCancelled, activeSessionID == id else { return }
                             performanceTrace?.mark(.cleanupComplete)
                         } else {
                             performanceTrace?.mark(.cleanupSkipped)
                             output = transcription.allowsEnglishCleanup
-                                ? try await cleanup.clean(raw, profile: resolvedProfile, vocabulary: vocabulary)
+                                ? await cleanup.deterministicOnly(raw)
                                 : raw
                         }
                     } catch {
@@ -338,6 +342,11 @@ final class AppModel: ObservableObject {
         cancelDelayedUI()
         pipelineTask?.cancel()
         pipelineTask = nil
+        if DeliverySafety.canRetryEditor(
+            cancelledDuringLoad: creatorPreparationTask != nil, state: creatorPack
+        ) {
+            creatorPack = .installed
+        }
         creatorPreparationTask?.cancel()
         creatorPreparationTask = nil
         activeSessionID = nil
@@ -354,8 +363,9 @@ final class AppModel: ObservableObject {
         guard state == .reviewingEdit, let replacement = pendingEditReplacement,
               let original = pendingEditSnapshot, let id = activeSessionID else { return }
         performanceTrace?.mark(.targetValidationStarted)
-        performanceTrace?.mark(.accessibilityWriteAttempted)
-        switch contextService.insert(replacement, into: original, editing: true) {
+        let delivery = contextService.insert(replacement, into: original, editing: true, trace: performanceTrace)
+        guard activeSessionID == id else { return }
+        switch delivery {
         case .held(let reason):
             holdDraft(replacement, outcome: .held, reason: reason, snapshot: original)
             clearPendingEdit()
@@ -373,7 +383,10 @@ final class AppModel: ObservableObject {
             clearPendingEdit()
             activeSessionID = nil
             fail("Edit outcome uncertain: \(reason)", showsDraftActions: true)
-        case .inserted, .insertedUnverified:
+        case .insertedUnverified:
+            clearPendingEdit()
+            markUnverified(replacement, destination: original.applicationName)
+        case .inserted:
             performanceTrace?.mark(.accessibilityWriteVerified)
             clearPendingEdit()
             completeSuccess(replacement, sessionID: id)
@@ -382,6 +395,7 @@ final class AppModel: ObservableObject {
 
     func cancelPendingEdit() {
         guard state == .reviewingEdit else { return }
+        performanceTrace?.mark(.cancelled)
         cancelDelayedUI()
         activeSessionID = nil
         clearPendingEdit()
@@ -394,8 +408,9 @@ final class AppModel: ObservableObject {
         guard state == .reviewingInsertion, let text = pendingInsertionText,
               let original = pendingInsertionSnapshot, let id = activeSessionID else { return }
         performanceTrace?.mark(.targetValidationStarted)
-        performanceTrace?.mark(.accessibilityWriteAttempted)
-        switch contextService.insert(text, into: original, editing: false) {
+        let delivery = contextService.insert(text, into: original, editing: false, trace: performanceTrace)
+        guard activeSessionID == id else { return }
+        switch delivery {
         case .held(let reason):
             holdDraft(text, outcome: .held, reason: reason, snapshot: original)
             clearPendingInsertion(); activeSessionID = nil
@@ -418,12 +433,13 @@ final class AppModel: ObservableObject {
             completeSuccess(text, sessionID: id)
         case .insertedUnverified:
             clearPendingInsertion()
-            completeSuccess(text, sessionID: id)
+            markUnverified(text, destination: original.applicationName)
         }
     }
 
     func cancelPendingInsertion() {
         guard state == .reviewingInsertion else { return }
+        performanceTrace?.mark(.cancelled)
         cancelDelayedUI()
         activeSessionID = nil
         clearPendingInsertion()
@@ -441,14 +457,26 @@ final class AppModel: ObservableObject {
     }
     func copyPendingDraft() {
         guard let pendingDraft else { return }
-        if copy(pendingDraft.text) { discardPendingDraft() }
+        copyHeldDraft(pendingDraft.id)
+    }
+    func copyHeldDraft(_ id: UUID) {
+        guard let draft = heldDrafts.items.first(where: { $0.id == id }) else { return }
+        if copy(draft.text) { discardHeldDraft(id) }
     }
     func discardPendingDraft() {
-        pendingDraft = nil
-        errorShowsDraftActions = false
-        lastRawTranscript = ""
-        lastFinalTranscript = ""
-        snapshot = nil
+        if let id = pendingDraft?.id { discardHeldDraft(id) }
+    }
+    func discardHeldDraft(_ id: UUID) {
+        let wasPresented = pendingDraft?.id == id
+        heldDrafts.discard(id)
+        // The snapshot and live transcript may already belong to a new recording.
+        if wasPresented { errorShowsDraftActions = false }
+    }
+    func dismissUnverified(_ id: UUID) {
+        guard recentUnverified?.id == id else { return }
+        unverifiedExpiry?.cancel()
+        unverifiedExpiry = nil
+        recentUnverified = nil
     }
     func copyRecentSuccess() {
         guard let recentSuccessfulText else { return }
@@ -459,8 +487,10 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(true, forKey: "firstUseComplete")
     }
     func clearHistory() {
+        if historyStore == nil && !LocalHistoryStore.hasSavedDatabase { return }
         loadHistoryIfNeeded()
-        if historyStore?.clear() == true {
+        guard let historyStore else { return }
+        if historyStore.clear() {
             history = []
             historyError = nil
         } else {
@@ -471,7 +501,12 @@ final class AppModel: ObservableObject {
     func loadHistoryIfNeeded() {
         guard !historyLoaded else { return }
         let store = LocalHistoryStore()
+        guard store.isAvailable else {
+            historyError = "Saved history could not be opened safely. Your files have been preserved."
+            return
+        }
         historyStore = store
+        historyError = nil
         history = store.load()
         historyLoaded = true
     }
@@ -517,13 +552,13 @@ final class AppModel: ObservableObject {
         cancelDelayedUI()
         pipelineTask?.cancel()
         pipelineTask = nil
-        // A held insertion is recoverable reference material, not a modal workflow.
-        // Keep it available in Settings while allowing the next dictation to start.
+        guard !heldDrafts.isFull else { showNotice("Review held drafts in A1"); return }
         guard pendingEditReplacement == nil else { showNotice("Finish reviewing the edit first"); return }
         guard pendingInsertionText == nil else { showNotice("Finish reviewing the draft first"); return }
         guard corePack == .ready else { showNotice("Finish setup in A1 Voice"); return }
         guard requestedMode != .edit || creatorPack == .ready else { showNotice("Install the Creator Pack first"); return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { showNotice("Allow microphone access in A1 Voice"); return }
+        if requestedMode == .edit { performanceTrace?.mark(.editingSelection) }
         mode = requestedMode
         state = .starting
         overlay?.show()
@@ -649,8 +684,9 @@ final class AppModel: ObservableObject {
             return
         }
         performanceTrace?.mark(.targetValidationStarted)
-        performanceTrace?.mark(.accessibilityWriteAttempted)
-        switch contextService.insert(final, into: snapshot, editing: mode == .edit) {
+        let delivery = contextService.insert(final, into: snapshot, editing: mode == .edit, trace: performanceTrace)
+        guard activeSessionID == sessionID else { return }
+        switch delivery {
         case .held(let reason):
             holdDraft(final, outcome: .held, reason: reason, snapshot: snapshot)
             activeSessionID = nil
@@ -671,9 +707,24 @@ final class AppModel: ObservableObject {
         case .inserted:
             performanceTrace?.mark(.accessibilityWriteVerified)
         case .insertedUnverified:
-            break
+            markUnverified(final, destination: snapshot.applicationName)
+            return
         }
         completeSuccess(final, sessionID: sessionID)
+    }
+
+    /// The editor may have pasted successfully. Never retry or promise success.
+    private func markUnverified(_ text: String, destination: String) {
+        performanceTrace?.mark(.pasteUnverified)
+        unverifiedExpiry?.cancel()
+        let item = PendingDraft(text: text, outcome: .uncertain,
+            reason: "Check the field before copying.", destination: destination, createdAt: Date())
+        recentUnverified = item
+        let id = item.id
+        let expiry = DispatchWorkItem { [weak self] in self?.dismissUnverified(id) }
+        unverifiedExpiry = expiry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: expiry)
+        showNotice("Check the pasted text")
     }
 
     private func completeSuccess(_ final: String, sessionID: UUID) {
@@ -714,9 +765,9 @@ final class AppModel: ObservableObject {
         snapshot: AppContextSnapshot
     ) {
         performanceTrace?.mark(.draftPresented)
-        pendingDraft = PendingDraft(
+        heldDrafts.hold(PendingDraft(
             text: text, outcome: outcome, reason: reason,
-            destination: snapshot.applicationName, createdAt: Date())
+            destination: snapshot.applicationName, createdAt: Date()))
     }
 
     private func fail(_ message: String, showsDraftActions: Bool = false) {
@@ -739,6 +790,7 @@ final class AppModel: ObservableObject {
     }
 
     private func dismissSilently() {
+        performanceTrace?.mark(.noSpeech)
         cancelDelayedUI()
         activeSessionID = nil
         holdSessionID = nil

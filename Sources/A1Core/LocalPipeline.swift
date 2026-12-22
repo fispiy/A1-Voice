@@ -176,6 +176,11 @@ public actor LocalCleanupEngine {
             raw, profile: profile, vocabulary: vocabulary, modelPolicy: .whenNeeded).final
     }
 
+    /// Keep this path independent of an optional model that may still be loading.
+    public nonisolated func deterministicOnly(_ raw: String) async -> String {
+        TranscriptCleaner.clean(raw)
+    }
+
     public func cleanDetailed(
         _ raw: String, profile: WritingProfile, vocabulary: [String],
         modelPolicy: ModelPolicy = .whenNeeded
