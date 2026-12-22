@@ -478,11 +478,13 @@ final class AppModel: ObservableObject {
                    speechLanguage == .automatic || speechLanguage == .english,
                    SourceLanguage.python.command(raw) != nil {
                     performanceTrace?.mark(.cleanupSkipped)
+                    let languagePreference = codeLanguage == .automatic
+                        ? (originalSnapshot.editorLanguageHint ?? .automatic) : codeLanguage
                     guard let language = SourceLanguage.detect(
                             bundle: originalSnapshot.bundleIdentifier,
                             document: originalSnapshot.documentIdentifier,
                             title: originalSnapshot.windowTitle,
-                            preference: codeLanguage),
+                            preference: languagePreference),
                           let snippet = language.command(
                             raw, preceding: originalSnapshot.contextBefore) else {
                         holdDraft(raw, outcome: .held, reason: "Choose the source language in Style",
@@ -914,6 +916,7 @@ final class AppModel: ObservableObject {
             }
             if requestedMode == .edit, snapshot?.selectedText.isEmpty != false { showNotice("Select text to edit first"); return }
         }
+        if let oldNotice = recentUnverified?.id { dismissUnverified(oldNotice) }
         activeSessionID = UUID()
         overlay?.show()
         liveTranscript = ""; meter.stop()

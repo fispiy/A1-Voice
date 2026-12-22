@@ -42,6 +42,17 @@ final class FocusedDictationTests: XCTestCase {
         }
     }
 
+    func testVSCodeLanguageEvidenceUsesExplicitRunAction() {
+        XCTAssertEqual(EditorLanguageEvidence.detect([
+            "Untitled-1, preview", "Run Python File", "Python"
+        ]), .python)
+        XCTAssertEqual(EditorLanguageEvidence.detect(["Run TypeScript File"]), .typescript)
+        XCTAssertNil(EditorLanguageEvidence.detect(["Python", "Untitled-1, preview"]))
+        XCTAssertNil(EditorLanguageEvidence.detect([
+            "Run Python File", "Run JavaScript File"
+        ]))
+    }
+
     func testLiteralNewlineSurvives() {
         XCTAssertEqual(SourceLanguage.python.command("New line."), "\n")
         XCTAssertEqual(SourceLanguage.python.command("NEWLINE indent", preceding: "    if x:"), "\n        ")

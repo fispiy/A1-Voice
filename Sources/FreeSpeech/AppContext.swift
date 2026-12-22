@@ -9,6 +9,7 @@ struct TextRange: Equatable {
 
 struct AppContextSnapshot {
     let editorControl: Bool
+    let editorLanguageHint: SourceLanguage?
     let overlayTarget: OverlayTarget
     let applicationName: String
     let applicationIcon: NSImage?
@@ -120,8 +121,11 @@ final class AppContextService {
 
         let editorControl = readable && Self.isEditorControl(
             application: bundle, role: role, element: targetElement)
+        let editorLanguageHint = editorControl
+            ? Self.editorLanguageHint(application: bundle, window: window) : nil
         return AppContextSnapshot(
             editorControl: editorControl,
+            editorLanguageHint: editorLanguageHint,
             overlayTarget: Self.overlayTarget(element: readable ? targetElement : nil, range: range),
             applicationName: appName,
             applicationIcon: application?.icon,
@@ -388,6 +392,14 @@ final class AppContextService {
         return unsafeBitCast(value, to: AXUIElement.self)
     }
 
+    private static func elementsAttribute(_ key: String, from element: AXUIElement?) -> [AXUIElement] {
+        guard let element else { return [] }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success,
+              let value else { return [] }
+        return value as? [AXUIElement] ?? []
+    }
+
     // A source tab can stay visible while focus is in VS Code chat or the terminal.
     // Never treat a title alone as proof that generated code can be delivered.
     private static func isEditorControl(application: String, role: String, element: AXUIElement?) -> Bool {
@@ -397,6 +409,30 @@ final class AppContextService {
             .joined(separator: " ")
             .lowercased()
         return EditorEvidence.accepts(labels, knownEditorApplication: true)
+    }
+
+    /// Unsaved VS Code editors have no filename to inspect, but the active editor contributes
+    /// a language-specific toolbar action (for example, “Run Python File”). Read only a small,
+    /// bounded portion of the current editor window and accept explicit action labels.
+    private static func editorLanguageHint(
+        application: String, window: AXUIElement?
+    ) -> SourceLanguage? {
+        guard SourceLanguage.isEditor(application), let window else { return nil }
+        var queue = elementsAttribute(kAXChildrenAttribute, from: window)
+        var labels: [String] = []
+        var index = 0
+        while index < queue.count && index < 320 {
+            let element = queue[index]
+            index += 1
+            for key in [kAXDescriptionAttribute, kAXTitleAttribute, kAXIdentifierAttribute] {
+                if let label = stringAttribute(key, from: element), !label.isEmpty {
+                    labels.append(label)
+                }
+            }
+            if let language = EditorLanguageEvidence.detect(labels) { return language }
+            queue.append(contentsOf: elementsAttribute(kAXChildrenAttribute, from: element))
+        }
+        return EditorLanguageEvidence.detect(labels)
     }
 
     private static func overlayTarget(element: AXUIElement?, range: TextRange?) -> OverlayTarget {
@@ -654,6 +690,22 @@ enum EditorEvidence {
         let accepted = ["editor content", "code editor", "source editor", "sourceeditor", "monaco-editor"]
         guard !text.isEmpty, !rejected.contains(where: text.contains) else { return false }
         return accepted.contains(where: text.contains) || knownEditorApplication
+    }
+}
+
+enum EditorLanguageEvidence {
+    static func detect(_ labels: [String]) -> SourceLanguage? {
+        let text = labels.joined(separator: " ").lowercased()
+        let actions: [(String, SourceLanguage)] = [
+            ("run python file", .python),
+            ("run javascript file", .javascript),
+            ("run typescript file", .typescript),
+            ("run swift file", .swift),
+            ("run rust file", .rust),
+            ("run go file", .go)
+        ]
+        let matches = actions.filter { text.contains($0.0) }.map(\.1)
+        return Set(matches).count == 1 ? matches.first : nil
     }
 }
 
