@@ -76,6 +76,14 @@ final class SpokenCodeTests: XCTestCase {
         XCTAssertEqual(SourceLanguage.python.command("call greet with name five"), "greet(name, 5)")
     }
 
+    func testPrintUsesTheSameSpokenIdentifierAsAssignment() {
+        XCTAssertEqual(SourceLanguage.python.command("my list equals one two three four five"),
+                       "my_list = [1, 2, 3, 4, 5]")
+        XCTAssertEqual(SourceLanguage.python.command("Print my list."), "print(my_list)")
+        XCTAssertEqual(SourceLanguage.javascript.command("print my list"),
+                       "console.log(myList);")
+    }
+
     func testLanguageSpecificCollectionSyntax() {
         XCTAssertEqual(SourceLanguage.javascript.command("const values equals one two three"),
                        "const values = [1, 2, 3];")

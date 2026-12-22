@@ -134,9 +134,8 @@ public extension SourceLanguage {
             value = "\"Hello World\""
         } else if args.lowercased() == "x hello world", self == .python {
             value = "x, \"Hello World\""
-        } else if args.range(of: #"^[a-zA-Z_][a-zA-Z0-9_]*$"#, options: .regularExpression) != nil,
-                  !Self.reservedNames.contains(args.lowercased()) {
-            value = Self.spokenName(args)
+        } else if let spokenIdentifier = identifier(args) {
+            value = spokenIdentifier
         } else { return nil }
         switch self {
         case .python, .swift: return "print(\(value))"
