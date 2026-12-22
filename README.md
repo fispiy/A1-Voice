@@ -57,7 +57,7 @@ Python, JavaScript, TypeScript, Swift, Rust, and Go syntax is built in and adds 
 | “define self init” after the class header | `def __init__(self):` with class indentation |
 | “for x in range of y, new line, print x” | a two-line loop with indentation |
 
-The same spoken structures produce idiomatic syntax for the other supported languages. The optional local [VS Code fallback](integrations/vscode/a1-spoken-line) can convert a supported command that was inserted as literal speech.
+The same spoken structures produce idiomatic syntax for the other supported languages. The optional local [VS Code fallback](integrations/vscode/a1-spoken-line/README.md) can convert a supported command that was inserted as literal speech.
 
 ## Benchmarks
 
