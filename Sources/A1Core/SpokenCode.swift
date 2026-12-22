@@ -29,8 +29,9 @@ public enum SourceLanguage: String, CaseIterable, Identifiable, Sendable {
     /// Prefer the document, accepting a conventional editor title only as a fallback.
     /// An unsupported document or contradictory filename is not evidence for a language.
     public static func detect(bundle: String, document: String?, title: String?,
-                              preference: SourceLanguage = .automatic) -> SourceLanguage? {
-        guard isEditor(bundle) else { return nil }
+                              preference: SourceLanguage = .automatic,
+                              editorContext: Bool = false) -> SourceLanguage? {
+        guard isEditor(bundle) || editorContext else { return nil }
         let caption = title ?? ""
         let lower = caption.lowercased()
         guard !["terminal", "debug console", "output panel", "chat panel", "quick input"].contains(where: lower.contains)
@@ -41,10 +42,15 @@ public enum SourceLanguage: String, CaseIterable, Identifiable, Sendable {
         let fromTitle = fromFilename(label)
         let resolved: SourceLanguage?
         if let document, !document.isEmpty {
-            if let scheme = URL(string: document)?.scheme, scheme != "file" { return nil }
-            let path = document.hasPrefix("file:") ? URL(string: document)?.path ?? "" : document
-            guard let language = fromFilename(path), fromTitle == nil || language == fromTitle else { return nil }
-            resolved = language
+            let scheme = URL(string: document)?.scheme
+            if let scheme, scheme != "file" {
+                guard editorContext else { return nil }
+                resolved = fromTitle
+            } else {
+                let path = document.hasPrefix("file:") ? URL(string: document)?.path ?? "" : document
+                guard let language = fromFilename(path), fromTitle == nil || language == fromTitle else { return nil }
+                resolved = language
+            }
         } else {
             if label.contains(".") && fromTitle == nil { return nil }
             resolved = fromTitle

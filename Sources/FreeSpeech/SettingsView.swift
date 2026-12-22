@@ -458,15 +458,15 @@ private struct VocabularyPage: View {
 private struct StylePage: View {
     @ObservedObject var model: AppModel
     private let details: [WritingProfile: String] = [
-        .automatic: "Matches the app you use it in", .email: "Mail, Outlook, Gmail",
+        .automatic: "Adapts to the app: email, messages, documents, or code", .email: "Mail, Outlook, Gmail",
         .message: "Messages, Slack, Discord, Teams", .notes: "Notes, Pages, Word, Notion, Docs",
-        .code: "Xcode, Visual Studio Code, Cursor", .general: "Every other app"
+        .code: "Xcode, VS Code, Cursor, and browser IDEs", .general: "Neutral formatting in every app"
     ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageTitle("Style", detail: "Choose how A1 formats finished dictation.")
+                PageTitle("Style", detail: "Automatic follows the focused app. Choose another style to keep formatting fixed.")
                 VStack(spacing: 0) {
                     ForEach(WritingProfile.allCases) { profile in
                         Button { model.selectedProfile = profile } label: {
@@ -526,7 +526,7 @@ private struct ShortcutsPage: View {
                 }
                 if model.hotKeyBehavior == .hold {
                     Label(
-                        "Double-tap \(model.dictationShortcut.label) for hands-free dictation. A1 automatically uses the active app's Email, Message, Notes, Code, or General style.",
+                        "Double-tap \(model.dictationShortcut.label) for hands-free dictation. Automatic uses the active app's Email, Message, Notes, Code, or Plain text style.",
                         systemImage: "hand.tap")
                     .font(.callout)
                     .foregroundStyle(.secondary)

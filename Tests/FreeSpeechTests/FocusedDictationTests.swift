@@ -53,6 +53,16 @@ final class FocusedDictationTests: XCTestCase {
         ]))
     }
 
+    func testBrowserIDELanguageEvidenceUsesExplicitSelector() {
+        XCTAssertEqual(EditorLanguageEvidence.detect([
+            "main.py", "Python 3 Change language"
+        ]), .python)
+        XCTAssertEqual(EditorLanguageEvidence.detect([
+            "main.ts", "TypeScript Change language"
+        ]), .typescript)
+        XCTAssertNil(EditorLanguageEvidence.detect(["main.py", "Terminal input"]))
+    }
+
     func testLiteralNewlineSurvives() {
         XCTAssertEqual(SourceLanguage.python.command("New line."), "\n")
         XCTAssertEqual(SourceLanguage.python.command("NEWLINE indent", preceding: "    if x:"), "\n        ")

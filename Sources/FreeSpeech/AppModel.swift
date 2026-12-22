@@ -474,7 +474,7 @@ final class AppModel: ObservableObject {
                 // Route code before prose normalization. Commands may be whitespace-only.
                 if requestedMode == .dictation, let originalSnapshot,
                    codeTemplatesEnabled, selectedProfile == .automatic || selectedProfile == .code,
-                   SourceLanguage.isEditor(originalSnapshot.bundleIdentifier),
+                   originalSnapshot.editorControl,
                    speechLanguage == .automatic || speechLanguage == .english,
                    SourceLanguage.python.command(raw) != nil {
                     performanceTrace?.mark(.cleanupSkipped)
@@ -484,7 +484,8 @@ final class AppModel: ObservableObject {
                             bundle: originalSnapshot.bundleIdentifier,
                             document: originalSnapshot.documentIdentifier,
                             title: originalSnapshot.windowTitle,
-                            preference: languagePreference),
+                            preference: languagePreference,
+                            editorContext: originalSnapshot.editorControl),
                           let snippet = language.command(
                             raw, preceding: originalSnapshot.contextBefore) else {
                         holdDraft(raw, outcome: .held, reason: "Choose the source language in Style",

@@ -23,6 +23,18 @@ final class SpokenCodeTests: XCTestCase {
                                              preference: .python), .python)
     }
 
+    func testBrowserEditorContextRequiresExplicitEvidenceAndLanguageHint() {
+        XCTAssertEqual(SourceLanguage.detect(
+            bundle: "com.google.Chrome", document: "https://www.online-ide.com/",
+            title: "Online IDE", preference: .python, editorContext: true), .python)
+        XCTAssertNil(SourceLanguage.detect(
+            bundle: "com.google.Chrome", document: "https://www.online-ide.com/",
+            title: "Online IDE", preference: .python))
+        XCTAssertNil(SourceLanguage.detect(
+            bundle: "com.google.Chrome", document: "https://docs.google.com/",
+            title: "Notes", editorContext: true))
+    }
+
     func testNaturalLoopSpeechAcrossLanguages() {
         let phrase = "For x in range of y."
         XCTAssertEqual(SourceLanguage.python.loop(phrase), "for x in range(y):")

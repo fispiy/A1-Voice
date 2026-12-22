@@ -783,7 +783,12 @@ public enum WritingProfile: String, CaseIterable, Codable, Identifiable {
     public var id: String { rawValue }
     public var modelFormat: String { self == .email ? "email" : self == .message ? "message" : self == .notes ? "notes" : "general" }
     public var tone: String { self == .email ? "formal" : "casual" }
-    public var title: String { rawValue.capitalized }
+    public var title: String {
+        switch self {
+        case .general: return "Plain text"
+        default: return rawValue.capitalized
+        }
+    }
 
     public static func suggested(
         appName: String, bundle: String,
@@ -791,7 +796,13 @@ public enum WritingProfile: String, CaseIterable, Codable, Identifiable {
     ) -> WritingProfile {
         let key = ([appName, bundle, windowTitle ?? "", documentIdentifier ?? ""])
             .joined(separator: " ").lowercased()
-        if ["xcode", "visual studio code", "terminal", "warp", "cursor"].contains(where: key.contains) { return .code }
+        let codeContexts = [
+            "xcode", "visual studio code", "terminal", "warp", "cursor",
+            "online-ide.com", "onlineide.pro", "replit.com", "stackblitz.com",
+            "codesandbox.io", "github.dev", "vscode.dev", "codepen.io", "jsfiddle.net",
+            "onecompiler.com", "programiz.com", "onlinegdb.com", "ideone.com"
+        ]
+        if codeContexts.contains(where: key.contains) { return .code }
         if ["mail", "outlook", "gmail", "mail.google.com", "outlook.office.com",
             "outlook.live.com", "fastmail", "proton mail", "mail.proton"].contains(where: key.contains) { return .email }
         if ["messages", "slack", "discord", "teams", "messenger"].contains(where: key.contains) { return .message }

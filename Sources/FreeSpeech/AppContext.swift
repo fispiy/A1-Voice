@@ -117,12 +117,14 @@ final class AppContextService {
         let count = readable ? Self.intAttribute(kAXNumberOfCharactersAttribute, from: targetElement) : nil
         let context = Self.context(around: range, characterCount: count, element: targetElement)
         let windowTitle = readable ? Self.stringAttribute(kAXTitleAttribute, from: window) : nil
-        let documentIdentifier = readable ? Self.stringAttribute(kAXDocumentAttribute, from: window) : nil
+        let documentIdentifier = readable
+            ? Self.documentIdentifier(window: window, element: targetElement) : nil
 
         let editorControl = readable && Self.isEditorControl(
-            application: bundle, role: role, element: targetElement)
+            application: bundle, documentIdentifier: documentIdentifier,
+            windowTitle: windowTitle, role: role, element: targetElement)
         let editorLanguageHint = editorControl
-            ? Self.editorLanguageHint(application: bundle, window: window) : nil
+            ? Self.editorLanguageHint(editorContext: true, window: window) : nil
         return AppContextSnapshot(
             editorControl: editorControl,
             editorLanguageHint: editorLanguageHint,
@@ -191,7 +193,14 @@ final class AppContextService {
             return .held("The destination control type changed")
         }
         if original.editorControl && !Self.isEditorControl(
-            application: original.bundleIdentifier, role: role, element: currentElement) {
+            application: original.bundleIdentifier,
+            documentIdentifier: Self.documentIdentifier(
+                window: Self.elementAttribute(kAXWindowAttribute, from: currentElement),
+                element: currentElement),
+            windowTitle: Self.stringAttribute(
+                kAXTitleAttribute,
+                from: Self.elementAttribute(kAXWindowAttribute, from: currentElement)),
+            role: role, element: currentElement) {
             return .held("Editor focus changed")
         }
         let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement)
@@ -202,7 +211,8 @@ final class AppContextService {
             if original.windowTitle != Self.stringAttribute(kAXTitleAttribute, from: currentWindow) {
                 return .held("The destination view changed")
             }
-            if original.documentIdentifier != Self.stringAttribute(kAXDocumentAttribute, from: currentWindow) {
+            if original.documentIdentifier != Self.documentIdentifier(
+                window: currentWindow, element: currentElement) {
                 return .held("The destination document changed")
             }
         } else if !DestinationCapabilityClassifier.allowsWindowlessRevalidation(
@@ -384,6 +394,36 @@ final class AppContextService {
         return value as? String
     }
 
+    private static func urlAttribute(_ key: String, from element: AXUIElement?) -> String? {
+        guard let element else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else {
+            return nil
+        }
+        if let string = value as? String { return string }
+        if let url = value as? URL { return url.absoluteString }
+        return nil
+    }
+
+    private static func documentIdentifier(
+        window: AXUIElement?, element: AXUIElement?
+    ) -> String? {
+        if let identifier = stringAttribute(kAXDocumentAttribute, from: window)
+            ?? urlAttribute(kAXURLAttribute, from: window) {
+            return identifier
+        }
+        var current = element
+        for _ in 0..<12 {
+            guard let candidate = current else { break }
+            if let identifier = stringAttribute(kAXDocumentAttribute, from: candidate)
+                ?? urlAttribute(kAXURLAttribute, from: candidate) {
+                return identifier
+            }
+            current = elementAttribute(kAXParentAttribute, from: candidate)
+        }
+        return nil
+    }
+
     private static func elementAttribute(_ key: String, from element: AXUIElement?) -> AXUIElement? {
         guard let element else { return nil }
         var value: CFTypeRef?
@@ -402,22 +442,31 @@ final class AppContextService {
 
     // A source tab can stay visible while focus is in VS Code chat or the terminal.
     // Never treat a title alone as proof that generated code can be delivered.
-    private static func isEditorControl(application: String, role: String, element: AXUIElement?) -> Bool {
-        guard SourceLanguage.isEditor(application), role == "AXTextArea", let element else { return false }
+    private static func isEditorControl(
+        application: String, documentIdentifier: String?, windowTitle: String?,
+        role: String, element: AXUIElement?
+    ) -> Bool {
+        guard role == "AXTextArea", let element else { return false }
         let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXIdentifierAttribute]
             .compactMap { stringAttribute($0, from: element) }
             .joined(separator: " ")
             .lowercased()
-        return EditorEvidence.accepts(labels, knownEditorApplication: true)
+        let nativeEditor = SourceLanguage.isEditor(application)
+        let webEditor = WebEditorEvidence.isEditor(
+            documentIdentifier: documentIdentifier, windowTitle: windowTitle,
+            role: role, labels: labels)
+        guard nativeEditor || webEditor else { return false }
+        return EditorEvidence.accepts(
+            labels, knownEditorApplication: nativeEditor || webEditor)
     }
 
     /// Unsaved VS Code editors have no filename to inspect, but the active editor contributes
     /// a language-specific toolbar action (for example, “Run Python File”). Read only a small,
     /// bounded portion of the current editor window and accept explicit action labels.
     private static func editorLanguageHint(
-        application: String, window: AXUIElement?
+        editorContext: Bool, window: AXUIElement?
     ) -> SourceLanguage? {
-        guard SourceLanguage.isEditor(application), let window else { return nil }
+        guard editorContext, let window else { return nil }
         var queue = elementsAttribute(kAXChildrenAttribute, from: window)
         var labels: [String] = []
         var index = 0
@@ -695,9 +744,30 @@ enum EditorEvidence {
     static func accepts(_ labels: String, knownEditorApplication: Bool = false) -> Bool {
         let text = labels.lowercased()
         let rejected = ["terminal", "debug", "console", "search", "find", "chat", "input box", "output", "replace"]
-        let accepted = ["editor content", "code editor", "source editor", "sourceeditor", "monaco-editor"]
+        let accepted = ["editor content", "code editor", "source editor", "sourceeditor",
+                        "monaco-editor", "codemirror", "ace editor", "ace_text-input"]
         guard !text.isEmpty, !rejected.contains(where: text.contains) else { return false }
         return accepted.contains(where: text.contains) || knownEditorApplication
+    }
+}
+
+enum WebEditorEvidence {
+    static func isEditor(
+        documentIdentifier: String?, windowTitle: String?, role: String, labels: String
+    ) -> Bool {
+        guard role == "AXTextArea" else { return false }
+        let label = labels.lowercased()
+        let rejected = ["terminal", "console", "output", "shell", "search", "find", "chat"]
+        guard !rejected.contains(where: label.contains) else { return false }
+        let context = "\(documentIdentifier ?? "") \(windowTitle ?? "")".lowercased()
+        let knownHosts = [
+            "online-ide.com", "onlineide.pro", "replit.com", "stackblitz.com",
+            "codesandbox.io", "github.dev", "vscode.dev", "codepen.io",
+            "jsfiddle.net", "onecompiler.com", "programiz.com", "onlinegdb.com",
+            "ideone.com"
+        ]
+        if knownHosts.contains(where: context.contains) { return true }
+        return EditorEvidence.accepts(label)
     }
 }
 
@@ -706,11 +776,17 @@ enum EditorLanguageEvidence {
         let text = labels.joined(separator: " ").lowercased()
         let actions: [(String, SourceLanguage)] = [
             ("run python file", .python),
+            ("python 3 change language", .python),
             ("run javascript file", .javascript),
+            ("javascript change language", .javascript),
             ("run typescript file", .typescript),
+            ("typescript change language", .typescript),
             ("run swift file", .swift),
+            ("swift change language", .swift),
             ("run rust file", .rust),
-            ("run go file", .go)
+            ("rust change language", .rust),
+            ("run go file", .go),
+            ("go change language", .go)
         ]
         let matches = actions.filter { text.contains($0.0) }.map(\.1)
         return Set(matches).count == 1 ? matches.first : nil

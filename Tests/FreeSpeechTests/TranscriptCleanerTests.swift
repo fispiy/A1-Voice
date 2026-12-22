@@ -72,5 +72,12 @@ final class TranscriptCleanerTests: XCTestCase {
                 windowTitle: "Compose - Proton Mail", documentIdentifier: "https://mail.proton.me/u/0/inbox"),
             .email)
         XCTAssertEqual(WritingProfile.suggested(appName: "Preview", bundle: "com.apple.Preview"), .general)
+        XCTAssertEqual(
+            WritingProfile.suggested(
+                appName: "Google Chrome", bundle: "com.google.Chrome",
+                windowTitle: "Online IDE", documentIdentifier: "https://www.online-ide.com/"),
+            .code)
+        XCTAssertEqual(WritingProfile.automatic.title, "Automatic")
+        XCTAssertEqual(WritingProfile.general.title, "Plain text")
     }
 }

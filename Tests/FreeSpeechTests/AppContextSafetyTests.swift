@@ -2,6 +2,21 @@ import XCTest
 @testable import A1Voice
 
 final class AppContextSafetyTests: XCTestCase {
+    func testWebEditorEvidenceRecognizesEditorsWithoutClassifyingOrdinaryPages() {
+        XCTAssertTrue(WebEditorEvidence.isEditor(
+            documentIdentifier: "https://www.online-ide.com/", windowTitle: "Online IDE",
+            role: "AXTextArea", labels: "text entry area"))
+        XCTAssertFalse(WebEditorEvidence.isEditor(
+            documentIdentifier: "https://www.online-ide.com/", windowTitle: "Online IDE",
+            role: "AXTextField", labels: "Terminal input"))
+        XCTAssertFalse(WebEditorEvidence.isEditor(
+            documentIdentifier: "https://docs.google.com/document/d/1", windowTitle: "Notes",
+            role: "AXTextArea", labels: "text entry area"))
+        XCTAssertTrue(WebEditorEvidence.isEditor(
+            documentIdentifier: "https://example.dev/", windowTitle: "Project",
+            role: "AXTextArea", labels: "monaco-editor"))
+    }
+
     func testDoubleTapEntersHandsFreeAndSingleTapFinishesAfterWindow() {
         var recognizer = HandsFreeTapRecognizer()
         XCTAssertEqual(recognizer.pressed(), .begin)
