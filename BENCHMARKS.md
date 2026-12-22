@@ -25,7 +25,7 @@ These results are diagnostic evidence, not proof that A1 matches a commercial di
 
 ![Median and p95 stage latency](assets/benchmarks/stage-latency.png)
 
-The timings exclude recording, model startup, destination inspection, and text insertion. They must not be described as the delay a person experiences after releasing the shortcut. Stop-to-insert measurement remains a release gate.
+The timings exclude recording, model startup, destination inspection, and text insertion. They must not be described as the delay a person experiences after releasing the shortcut. Stop-to-insert measurement remains a release gate. [Collect release-to-verified-write timings locally](benchmarks/DELIVERY.md).
 
 ## What the numbers mean
 
@@ -33,15 +33,15 @@ The timings exclude recording, model startup, destination inspection, and text i
 - **Character edit count:** the number of single-character edits needed to reach the reference. It is used here to identify which clips cleanup improved or damaged.
 - **Median:** the middle observed result.
 - **p95:** 95% of results were at or below this value; it exposes the slow tail better than an average.
-- **Selective cleanup:** A1 skips the cleanup model when deterministic checks consider the raw transcript already clean.
+- **Selective cleanup:** A replay selected clips with correction cues or missing final punctuation. Runtime behavior also depends on language and model readiness.
 
 ## Evidence and reproducibility
 
 - [Complete engineering report](docs/BENCHMARK-REPORT-2026-12-20.md)
 - [Published aggregate results](benchmarks/results/a1-151-pipeline-summary.json)
-- [Per-recording diagnostics](benchmarks/results/a1-151-diagnostics.jsonl)
+- [Per-recording diagnostics](benchmarks/results/a1-151-case-deltas.csv)
 - [Dataset, licensing, and run protocol](benchmarks/README.md)
-- [Benchmark source manifest](benchmarks/sources.json)
+- [Product comparison sources](benchmarks/config/presentation.json)
 
 Corpus audio and text are not redistributed in this repository. The evaluator rejects duplicate IDs and malformed records. Checked summaries contain aggregate and non-text per-ID deltas so the run can be audited without republishing the corpus.
 
@@ -53,7 +53,7 @@ swift test --disable-sandbox
 make benchmark
 
 # Validate the committed publication files
-python3 benchmarks/scripts/check-publication.py
+make check-benchmarks
 
 # Score keyed evaluator output
 swift run a1-bench predictions.jsonl --stage raw

@@ -2,62 +2,55 @@
 
 ![A1 Voice — Your voice. Your words. Free.](assets/a1-hero.png)
 
-**Free, open-source, local dictation for Apple silicon Macs.** Hold a shortcut, speak, release, and A1 inserts the words into the app you are using. No account, subscription, telemetry, cloud transcription, or word limit.
+**Free, open-source dictation for Apple silicon Macs.** Hold **Option + Space**, speak and release. A1 transcribes on your Mac and inserts the text in the focused field. No account, subscription or word limit.
 
-[Download for macOS](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg) · [One-minute install guide](docs/INSTALL.md) · [Benchmarks](BENCHMARKS.md) · [Privacy](PRIVACY.md)
+[**Download for Mac**](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg) · [Installation](docs/INSTALL.md) · [Benchmarks](#benchmarks) · [Privacy](PRIVACY.md)
 
-> **Developer alpha:** A1 is useful today, but it is not yet notarized and its live end-to-end reliability has not met the project's 1.0 gates. macOS 15+ and Apple silicon are required.
+**Developer alpha** · macOS 15+ · Apple silicon · About 600 MB for the first voice pack
 
-## Install in about a minute
+The [v0.3.2 community build](https://github.com/fispiy/A1-Voice/releases/tag/v0.3.2) is not Apple-notarized. Read the [first-open guidance](docs/INSTALL.md#first-open) before installing.
 
-1. Download and open [A1-Voice.dmg](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg).
-2. Drag **A1 Voice** onto the **Applications** folder in the installer window.
-3. Eject the installer. In Finder → Applications, Control-click **A1 Voice**, choose **Open**, then confirm **Open**. This one-time step is needed because the community build is not yet Apple-notarized.
-4. Install **Basic Dictation** in A1 and allow Microphone and Accessibility access.
-5. Click a text field, hold **Option + Space**, speak, then release.
+![A1 Voice listening. The home window shows the shortcut, language, microphone, writing style and sample history.](assets/product/home-listening.png)
 
-[Detailed installation and troubleshooting](docs/INSTALL.md). Never disable Gatekeeper to install A1.
+## Start dictating
 
-## Made for everyday dictation
+1. Open the disk image, drag **A1 Voice** to **Applications** and eject the image.
+2. Launch the installed app. Download **Basic Dictation** once and allow Microphone and Accessibility when prompted.
+3. Click in a blank TextEdit document. Hold **Option + Space**, say “Let’s meet at three,” and release. Press **Command + Z** to check Undo.
 
-- **Fast hold-to-talk:** release the key to transcribe and insert; toggle mode is optional.
-- **Works across Mac apps:** native, browser, and Electron text fields use guarded insertion with clipboard recovery.
-- **AirPods-friendly:** automatic input keeps music in your AirPods while preferring the Mac microphone to avoid Bluetooth call-quality audio.
-- **Your shortcuts:** record the key combination you want in Settings.
-- **25 spoken languages:** choose a language or let Parakeet detect it. Non-English speech is never silently translated.
-- **Private by design:** models and optional encrypted history stay on your Mac.
+<details>
+<summary>See setup, shortcuts and voice editing</summary>
 
-Secure fields and terminal prompts are intentionally blocked. Selection editing requires review before replacement.
-
-## Designed to disappear into your Mac
-
-A1 uses a quiet ink-and-white interface at rest. The voice gradient appears only while you are speaking, and the compact floating control stays close to the application receiving your words.
-
-![A1 Voice home screen with local history and dictation controls](assets/product/home.png)
-
-| Listening | First-time setup |
+| First launch | Ready to dictate |
 | --- | --- |
-| ![A1 Voice listening with a live gradient waveform](assets/product/home-listening.png) | ![A1 Voice local setup for the voice pack and macOS permissions](assets/product/setup.png) |
+| ![Basic Dictation and permissions](assets/product/setup.png) | ![A1 home window](assets/product/home.png) |
 
-The interface is native SwiftUI, supports light and dark appearances, respects Reduce Motion, and uses real local application state rather than embedded web views.
+- Choose hold-to-talk or toggle and record your preferred shortcut.
+- Set the microphone explicitly or let Automatic prefer the built-in mic when you use Bluetooth headphones.
+- Install the optional Creator Pack for selection editing. Review the replacement before applying it.
+- Turn on encrypted local history if you want to revisit earlier dictations.
 
-## Benchmarks, in plain English
+Secure fields and terminals are blocked. Some editors use the system clipboard. See [how delivery works](PRIVACY.md).
 
-The completed diagnostic uses **151 public English recordings**. These numbers measure pipeline stages, not the complete key-release-to-text experience.
+</details>
 
-| What was measured | Result |
-| --- | ---: |
-| Raw speech-recognition word error rate | **20.31%** |
-| Word error rate after cleanup on every clip | **19.97%** |
-| Estimated word error rate with selective cleanup | **20.14%** |
-| Clips cleanup improved / damaged / left unchanged | **8 / 3 / 140** |
-| Cleanup calls skipped by the selective rule | **126 of 151** |
-| Speech recognition, median / p95 | **151 / 418 ms** |
-| Cleanup, median / p95 | **420 / 2,693 ms** |
+## Benchmarks
 
-![Word error rates and cleanup call counts for the 151-clip diagnostic](assets/benchmarks/pipeline-quality.png)
+On **151 public English recordings**, running cleanup on every clip lowered word error rate by **0.34 percentage points**. Replaying a selective rule on the same recordings skipped **126 of 151** model calls and preserved half of the reduction in word edits.
 
-The honest conclusion: cleanup provides a small aggregate accuracy gain, while selective cleanup removes most cleanup-model work. A1 does **not** yet have a directly comparable Voice Arena score, a paired competitor run, or a measured p95 stop-to-insert result. See [the readable benchmark report](BENCHMARKS.md) for definitions, limitations, per-stage evidence, and reproduction commands.
+![Cleanup off, 20.31% word error with zero calls. Selective replay, 20.14% with 25 calls. Every clip, 19.97% with 151 calls. Warm speech recognition took 151 ms median and 418 ms at p95.](assets/benchmarks/dictation-snapshot.png)
+
+The selective result is an estimate on the data used to choose the rule. We still need a fresh test set and real measurements from shortcut release to text insertion. [See outcomes, latency and raw numbers](BENCHMARKS.md).
+
+### How does A1 compare on Mac?
+
+| App | Free dictation | Offline on Mac | Individual Pro¹ |
+| --- | --- | --- | ---: |
+| **A1 Voice** | No word limit | Yes, after setup | No fee |
+| [Wispr Flow](https://wisprflow.ai/pricing) | Weekly limit | [Requires internet](https://docs.wisprflow.ai/articles/4048537120-what-to-expect-from-flow-accuracy-and-known-limitations) | $12/mo |
+| [Willow](https://willowvoice.com/pricing) | 2,000 Pro words/week, then unlimited Mini | [Pro model download](https://help.willowvoice.com/en/articles/12854184-willow-pricing-plans-overview) | $12/mo |
+
+¹ USD monthly equivalent with annual billing, checked December 21, 2026. A1 is a developer alpha. A1 has no comparable judged accuracy score against either app. [Comparison protocol](benchmarks/README.md#fair-competitor-run).
 
 ## Models and languages
 
@@ -86,7 +79,7 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 ## Project status
 
-- **95 automated tests pass** in the 0.3.2 release build; four live-model tests were skipped in release verification.
+- The 0.3.3 source passes 103 automated tests. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
 - The 151-clip diagnostic and checked result files are committed for review.
 - Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 

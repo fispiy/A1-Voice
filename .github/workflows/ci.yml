@@ -12,6 +12,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Check benchmark evidence and delivery reports
+        run: make check-benchmarks
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app || true
       - name: Install verification tools

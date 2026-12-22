@@ -2,15 +2,27 @@
 
 A1 Voice runs on Apple silicon Macs with macOS 15 or later. Transcription stays on your Mac after the one-time voice-pack download.
 
-## Install in about a minute
+## Install
 
-1. [Download A1 Voice.dmg](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg).
-2. Open the download and drag **A1 Voice** onto the **Applications** folder shown beside it.
-3. Eject the A1 Voice disk image. Open Finder → Applications, then Control-click **A1 Voice** and choose **Open**.
-4. If macOS explains that it cannot verify the developer, choose **Open**. A1 is an open-source community build and is not yet Apple-notarized.
-5. In A1, install **Basic Dictation**, then allow Microphone and Accessibility access when asked.
+1. [Download the latest DMG](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg) from [A1 Voice releases](https://github.com/fispiy/A1-Voice/releases). Check the filename and version before opening it.
+2. Open the disk image and drag **A1 Voice** to **Applications**. Eject the disk image.
+3. Open A1 Voice from Finder → Applications.
 
-Do not run A1 from the mounted disk image. The line at the bottom of A1's setup page should begin with `Running from /Applications/`.
+## First open
+
+The v0.3.2 community build is not notarized. [Apple changed first-open behavior in macOS 15](https://developer.apple.com/news/?id=saqachfa). Control-click no longer overrides Gatekeeper.
+
+If macOS blocks an unverified developer, stop and check the download source. Only if you trust the build and can verify its origin, review the app-specific notice in **System Settings → Privacy & Security** after the attempted launch. Follow [Apple’s guidance](https://support.apple.com/en-us/102445) on whether to use **Open Anyway**. Keep Gatekeeper enabled. Stop if the alert reports damage or malware. If uncertain, wait for a notarized build.
+
+For **v0.3.2 only**, the [release asset](https://github.com/fispiy/A1-Voice/releases/tag/v0.3.2) is 14,198,436 bytes. Compare the output of `shasum -a 256 ~/Downloads/A1-Voice.dmg` with the value published by GitHub for that asset. The matching value below checks the downloaded bytes. It does not provide Apple notarization.
+
+```
+420d914495a99260ef88472955cb977869da6198b81f3b29833d26a0c340f431
+```
+
+## Setup
+
+Install **Basic Dictation** (about 600 MB) once. Microphone lets A1 capture speech. Accessibility lets A1 inspect the target and insert text. Return to A1 after granting each permission. Use **Check again** if needed. Once the model is ready, try a sentence in a blank TextEdit document before enabling optional packs.
 
 ## Dictate
 
