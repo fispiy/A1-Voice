@@ -516,8 +516,7 @@ final class AppModel: ObservableObject {
                     let snippet = proposal.text
                     lastFinalTranscript = snippet
                     liveTranscript = snippet
-                    if !proposal.needsReview, !originalSnapshot.requiresExplicitInsertionReview,
-                       SourceLanguage.isEditor(originalSnapshot.bundleIdentifier),
+                    if !proposal.needsReview,
                        CodeDeliveryPolicy.insertsDirectly(
                         grammarMatched: true,
                         canPreviewCode: originalSnapshot.canPreviewCode,

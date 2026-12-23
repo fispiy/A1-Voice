@@ -119,7 +119,7 @@ public extension SourceLanguage {
         case .binding(let intent) where !Self.structureFirst(speech):
             guard let code = render(intent) else { return nil }
             return CodeProposal(text: code, kind: intent.inferredPairs ? .inferredMap : .binding,
-                                needsReview: true)
+                                needsReview: intent.inferredPairs || intent.deictic)
         case .ambiguous where !Self.structureFirst(speech): return nil
         default:
             if let code = constructorStatement(speech, preceding: preceding) {
@@ -131,7 +131,7 @@ public extension SourceLanguage {
             guard let code = legacyCommand(raw, preceding: preceding) else { return nil }
             let layout = code.allSatisfy { $0.isWhitespace }
             return CodeProposal(text: code, kind: layout ? .layout : .legacy,
-                                needsReview: !layout)
+                                needsReview: false)
         }
     }
 

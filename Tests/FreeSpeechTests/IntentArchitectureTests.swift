@@ -13,6 +13,7 @@ final class IntentArchitectureTests: XCTestCase {
             }
             let sequence = SourceLanguage.python.proposal("\(name) equals 1 2 3")
             XCTAssertEqual(sequence?.text, name.replacingOccurrences(of: " ", with: "_") + " = [1, 2, 3]")
+            XCTAssertEqual(sequence?.needsReview, false)
         }
     }
 
@@ -26,6 +27,7 @@ final class IntentArchitectureTests: XCTestCase {
         XCTAssertEqual(binding.value, .mapping([.init(key: "alice", value: .integer(10)),
                                                  .init(key: "bob", value: .integer(12))]))
         XCTAssertEqual(SourceLanguage.python.proposal(input)?.text, "player_scores = {\"alice\": 10, \"bob\": 12}")
+        XCTAssertEqual(SourceLanguage.python.proposal(input)?.needsReview, false)
         XCTAssertEqual(SourceLanguage.python.command("dictionary equals list A one B two"), "dictionary = [a, 1, b, 2]")
     }
 
@@ -88,6 +90,7 @@ final class IntentArchitectureTests: XCTestCase {
         for language in SourceLanguage.allCases where language != .automatic {
             XCTAssertTrue(language.proposal("inventory equals apple one pear two")?.needsReview == true)
             XCTAssertEqual(language.proposal("new line")?.text, "\n")
+            XCTAssertEqual(language.proposal("define class knight")?.needsReview, false)
         }
         XCTAssertEqual(SourceLanguage.python.proposal("Define self init.", preceding: "    class Knight:")?.text,
                        "\n        def __init__(self):")

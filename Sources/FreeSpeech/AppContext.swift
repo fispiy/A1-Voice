@@ -811,8 +811,8 @@ enum WebEditorEvidence {
 }
 
 /// A small reviewed allowlist for hosted editors whose focused source control and
-/// terminal are distinguishable through macOS Accessibility. This authorizes the
-/// existing preview-and-guarded-paste path, never direct insertion.
+/// terminal are distinguishable through macOS Accessibility. Delivery still uses
+/// full destination revalidation and the guarded-paste path.
 enum HostedEditorReviewEvidence {
     static func accepts(
         documentIdentifier: String?, role: String, editorControl: Bool,
