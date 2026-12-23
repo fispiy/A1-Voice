@@ -47,6 +47,33 @@ final class TranscriptCleanerTests: XCTestCase {
         XCTAssertEqual(TranscriptCleaner.safeguard(raw: raw, candidate: candidate), TranscriptCleaner.clean(raw))
     }
 
+    func testDestinationIdentityBeatsIncidentalWords() {
+        for (url, title, expected) in [
+            ("https://mail.google.com/mail/", "Cursor and Xcode", WritingProfile.email),
+            ("https://docs.google.com/document/d/a", "Email templates", .notes),
+            ("https://app.slack.com/client/", "Terminal", .message),
+            ("https://example.org/?next=replit.com", "Demo", .general),
+            ("https://mail.google.com.example.org/", "Gmail", .general),
+            ("https://www.online-ide.com/", "Mail", .code)
+        ] {
+            XCTAssertEqual(WritingProfile.suggested(appName: "Chrome", bundle: "com.google.Chrome",
+                windowTitle: title, documentIdentifier: url), expected, url)
+        }
+        XCTAssertEqual(WritingProfile.suggested(appName: "ChatGPT", bundle: "com.openai.codex",
+            windowTitle: "Email from Cursor"), .general)
+        XCTAssertEqual(WritingProfile.suggested(appName: "Code", bundle: "com.microsoft.VSCode",
+            windowTitle: "email.py"), .code)
+    }
+
+    func testMailFields() {
+        for (role, label, expected) in [("AXTextArea", "Message body", WritingProfile.email),
+            ("AXTextField", "To", .general), ("AXTextArea", "Subject", .general),
+            ("AXTextArea", "Search mail", .general)] {
+            XCTAssertEqual(WritingProfile.suggested(appName: "Mail", bundle: "com.apple.mail",
+                fieldRole: role, fieldLabel: label), expected)
+        }
+    }
+
     func testApplicationProfiles() {
         XCTAssertEqual(WritingProfile.suggested(appName: "Mail", bundle: "com.apple.mail"), .email)
         XCTAssertEqual(WritingProfile.suggested(appName: "Xcode", bundle: "com.apple.dt.Xcode"), .code)

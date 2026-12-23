@@ -485,7 +485,7 @@ private struct StylePage: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 SettingSection("Code dictation") {
-                    Toggle("Preview spoken code in editors", isOn: $model.codeTemplatesEnabled)
+                    Toggle("Format spoken code in editors", isOn: $model.codeTemplatesEnabled)
                     Picker("Language", selection: $model.codeLanguage) {
                         ForEach(SourceLanguage.allCases) { language in
                             Text(language.rawValue).tag(language)
@@ -622,7 +622,10 @@ private struct VoicePacksPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 PageTitle("Downloads", detail: "A1 works offline once installed.")
                 DownloadControl(model: model)
-                DisclosureGroup("Advanced · individual models") {
+                Group {
+                    Text("Local models").font(.headline)
+                    Text("Start with Basic Dictation for the lowest storage and processing needs. Cleanup adds an English model. Creator runs when you edit selected text.")
+                        .font(.callout).foregroundStyle(.secondary)
                     VStack(alignment: .leading) {
                         PackLine(title: "Basic Dictation", detail: "Speech recognition in 25 languages",
                                  footnote: "Parakeet TDT v3 · CC-BY-4.0", size: "600 MB", dots: 24,

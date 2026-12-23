@@ -517,6 +517,7 @@ final class AppModel: ObservableObject {
                     lastFinalTranscript = snippet
                     liveTranscript = snippet
                     if !proposal.needsReview,
+                       !(confirmBrowserInsertions && originalSnapshot.requiresExplicitInsertionReview),
                        CodeDeliveryPolicy.insertsDirectly(
                         grammarMatched: true,
                         canPreviewCode: originalSnapshot.canPreviewCode,

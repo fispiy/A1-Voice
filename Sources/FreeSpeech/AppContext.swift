@@ -166,7 +166,8 @@ final class AppContextService {
             allowsGuardedPaste: allowsGuardedPaste,
             suggestedProfile: WritingProfile.suggested(
                 appName: appName, bundle: bundle,
-                windowTitle: windowTitle, documentIdentifier: documentIdentifier),
+                windowTitle: windowTitle, documentIdentifier: documentIdentifier,
+                fieldRole: role, fieldLabel: Self.stringAttribute(kAXDescriptionAttribute, from: targetElement) ?? ""),
             focusedElement: targetElement,
             windowElement: window)
     }
@@ -404,11 +405,11 @@ final class AppContextService {
 
     private static func focusedElement() -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(
-            system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value else { return nil }
-        return unsafeBitCast(value, to: AXUIElement.self)
+        if let focused = elementAttribute(kAXFocusedUIElementAttribute, from: system) { return focused }
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == "com.openai.codex" else { return nil }
+        return elementAttribute(kAXFocusedUIElementAttribute,
+                                from: AXUIElementCreateApplication(app.processIdentifier))
     }
 
     private static func isSecure(role: String, subrole: String) -> Bool {
@@ -797,16 +798,7 @@ enum WebEditorEvidence {
     }
 
     static func knownHost(_ document: String?) -> Bool {
-        guard let document, let url = URL(string: document),
-              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let host = url.host?.lowercased() else { return false }
-        let knownHosts = [
-            "online-ide.com", "onlineide.pro", "replit.com", "stackblitz.com",
-            "codesandbox.io", "github.dev", "vscode.dev", "codepen.io",
-            "jsfiddle.net", "onecompiler.com", "programiz.com", "onlinegdb.com",
-            "ideone.com"
-        ]
-        return knownHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        WritingProfile.isHostedEditor(document)
     }
 }
 

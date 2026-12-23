@@ -792,21 +792,42 @@ public enum WritingProfile: String, CaseIterable, Codable, Identifiable {
 
     public static func suggested(
         appName: String, bundle: String,
-        windowTitle: String? = nil, documentIdentifier: String? = nil
+        windowTitle: String? = nil, documentIdentifier: String? = nil,
+        fieldRole: String? = nil, fieldLabel: String = ""
     ) -> WritingProfile {
-        let key = ([appName, bundle, windowTitle ?? "", documentIdentifier ?? ""])
-            .joined(separator: " ").lowercased()
-        let codeContexts = [
-            "xcode", "visual studio code", "terminal", "warp", "cursor",
-            "online-ide.com", "onlineide.pro", "replit.com", "stackblitz.com",
-            "codesandbox.io", "github.dev", "vscode.dev", "codepen.io", "jsfiddle.net",
-            "onecompiler.com", "programiz.com", "onlinegdb.com", "ideone.com"
-        ]
-        if codeContexts.contains(where: key.contains) { return .code }
-        if ["mail", "outlook", "gmail", "mail.google.com", "outlook.office.com",
-            "outlook.live.com", "fastmail", "proton mail", "mail.proton"].contains(where: key.contains) { return .email }
-        if ["messages", "slack", "discord", "teams", "messenger"].contains(where: key.contains) { return .message }
-        if ["notes", "pages", "word", "notion", "docs"].contains(where: key.contains) { return .notes }
-        return .general
+        if SourceLanguage.isEditor(bundle) { return .code }
+        let app = appName.lowercased()
+        let mail: WritingProfile = {
+            let label = fieldLabel.lowercased()
+            if ["AXTextField", "AXComboBox", "AXSearchField"].contains(fieldRole ?? "")
+                || ["subject", "search", "recipient", "to", "cc", "bcc"].contains(label)
+                || label.hasPrefix("search ") { return .general }
+            return .email
+        }()
+        if ["mail", "outlook", "microsoft outlook", "fastmail", "proton mail", "gmail"].contains(app)
+            || ["com.apple.mail", "com.microsoft.outlook"].contains(bundle.lowercased()) { return mail }
+        if ["messages", "slack", "discord", "teams", "microsoft teams", "messenger"].contains(app) { return .message }
+        if ["notes", "pages", "word", "microsoft word", "notion"].contains(app) { return .notes }
+        guard let url = URL(string: documentIdentifier ?? ""),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host?.lowercased() else { return .general }
+        func matches(_ domains: [String]) -> Bool {
+            domains.contains { host == $0 || host.hasSuffix("." + $0) }
+        }
+        if matches(["mail.google.com", "outlook.office.com", "outlook.office365.com",
+                    "outlook.live.com", "app.fastmail.com", "mail.proton.me", "mail.protonmail.com"]) { return mail }
+        if matches(["app.slack.com", "discord.com", "teams.microsoft.com", "messenger.com"]) { return .message }
+        if matches(["docs.google.com", "notion.so"]) { return .notes }
+        return isHostedEditor(documentIdentifier) ? .code : .general
+    }
+
+    public static func isHostedEditor(_ document: String?) -> Bool {
+        guard let document, let url = URL(string: document),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host?.lowercased() else { return false }
+        return ["online-ide.com", "onlineide.pro", "replit.com", "stackblitz.com",
+                "codesandbox.io", "github.dev", "vscode.dev", "codepen.io", "jsfiddle.net",
+                "onecompiler.com", "programiz.com", "onlinegdb.com", "ideone.com"]
+            .contains { host == $0 || host.hasSuffix("." + $0) }
     }
 }

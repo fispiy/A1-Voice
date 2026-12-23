@@ -101,6 +101,29 @@ final class LiveModelTests: XCTestCase {
         XCTAssertTrue(writerReady)
     }
 
+    func testOfflineEmailPreservesDetails() async throws {
+        guard ProcessInfo.processInfo.environment["A1_LIVE_OFFLINE_TESTS"] == "1" else {
+            throw XCTSkip("Requires installed cleanup pack")
+        }
+        let engine = LocalCleanupEngine()
+        try await engine.prepare(allowDownload: false)
+        let profile = WritingProfile.suggested(appName: "Chrome", bundle: "com.google.Chrome",
+            windowTitle: "Cursor", documentIdentifier: "https://mail.google.com/mail/",
+            fieldRole: "AXTextArea", fieldLabel: "Message Body")
+        XCTAssertEqual(profile, .email)
+        let start = ContinuousClock.now
+        let output = try await engine.cleanDetailed(
+            "hi Maya um I cannot approve the 42 invoices yet please check on Friday thanks Alex",
+            profile: profile, vocabulary: [])
+        print("Email cleanup", milliseconds(since: start), output.decision, output.final)
+        XCTAssertNotNil(output.modelCandidate)
+        for word in ["Maya", "42", "invoices", "yet", "Friday", "Alex"] {
+            XCTAssertTrue(output.final.localizedCaseInsensitiveContains(word))
+        }
+        XCTAssertTrue(output.final.lowercased().contains("cannot approve") ||
+                      output.final.lowercased().contains("can't approve"))
+    }
+
     private func milliseconds(since start: ContinuousClock.Instant) -> Int {
         let duration = start.duration(to: .now)
         return Int(duration.components.seconds * 1_000
