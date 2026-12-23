@@ -342,6 +342,17 @@ final class AppContextService {
                 appName: original.applicationName, bundleIdentifier: original.bundleIdentifier)) else {
             return .held("This field cannot be verified. Copy the draft from A1.")
         }
+        // Only sample editable controls, never the enclosing page or AXGroup.
+        let range = original.selectedRange
+        let count = intAttribute(kAXNumberOfCharactersAttribute, from: originalFocusedElement)
+        func fieldValue() -> String? {
+            guard ["AXTextArea", "AXTextField", "AXComboBox"].contains(original.role),
+                  (0...32768).contains(count ?? 0),
+                  let value = Self.stringAttribute(kAXValueAttribute, from: originalFocusedElement),
+                  value.utf16.count <= 32768 else { return nil }
+            return value
+        }
+        let before = fieldValue()
         let pasteboard = NSPasteboard.general
         let savedItems = pasteboard.pasteboardItems?.map(PasteboardItemSnapshot.init)
         pasteboard.clearContents()
@@ -375,13 +386,26 @@ final class AppContextService {
 
         // Chromium consumes paste asynchronously. Keep the private payload alive briefly
         // without nesting the main run loop, then prove focus did not move before restoring.
-        guard await PasteConfirmationDelay.wait() else {
-            return .held("Paste confirmation was cancelled")
-        }
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier == original.processIdentifier,
-              focusStillMatches(originalFocusedElement) else {
-            return .uncertain("The destination changed during paste")
+        for delay in [60, 100, 140, 200] {
+            guard await PasteConfirmationDelay.wait(milliseconds: delay),
+                  AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == original.processIdentifier,
+                  focusStillMatches(originalFocusedElement) else {
+                return .uncertain("The destination changed or confirmation stopped during paste")
+            }
+            guard pasteboard.changeCount == a1ChangeCount else { break }
+            let after = before == nil ? nil : fieldValue()
+            if PasteEvidence.matches(before: before, after: after, range: range, text: text) {
+                return .inserted
+            }
+            // Large documents may only expose parameterized range reads.
+            if before == nil, let range, range.location >= 0, range.length == 0,
+               let count, count >= range.location, count <= Int.max - text.utf16.count,
+               intAttribute(kAXNumberOfCharactersAttribute, from: originalFocusedElement) == count + text.utf16.count,
+               stringForRange(TextRange(location: range.location, length: text.utf16.count),
+                              from: originalFocusedElement)?.utf16.elementsEqual(text.utf16) == true {
+                return .inserted
+            }
         }
         return .insertedUnverified
     }
@@ -863,5 +887,19 @@ enum PasteConfirmationDelay {
         } catch {
             return false
         }
+    }
+}
+
+enum PasteEvidence {
+    static func matches(before: String?, after: String?, range: TextRange?, text: String) -> Bool {
+        guard let before, let after, !text.isEmpty else { return false }
+        // Without a caret, only an empty field proves the insertion position.
+        guard let range else { return before.isEmpty && after.utf16.elementsEqual(text.utf16) }
+        guard range.length == 0, range.location >= 0, range.location <= before.utf16.count,
+              after.utf16.count == before.utf16.count + text.utf16.count else { return false }
+        let tail = after.utf16.dropFirst(range.location)
+        return after.utf16.prefix(range.location).elementsEqual(before.utf16.prefix(range.location))
+            && tail.starts(with: text.utf16)
+            && tail.dropFirst(text.utf16.count).elementsEqual(before.utf16.dropFirst(range.location))
     }
 }

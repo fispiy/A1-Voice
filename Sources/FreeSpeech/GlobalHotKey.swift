@@ -218,10 +218,10 @@ final class GlobalHotKey {
             modifierFlags = HotKeyChoice.eventFlags(for: binding.modifiers)
             guard !modifierFlags.isEmpty else { return nil }
             globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-                self?.handleModifier(event)
+                self?.handleModifier(event.modifierFlags)
             }
             localMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-                self?.handleModifier(event)
+                self?.handleModifier(event.modifierFlags)
                 return event
             }
             guard globalMonitor != nil, localMonitor != nil else { return nil }
@@ -266,8 +266,8 @@ final class GlobalHotKey {
         return true
     }
 
-    private func handleModifier(_ event: NSEvent) {
-        let isDown = event.modifierFlags.intersection(modifierFlags) == modifierFlags
+    func handleModifier(_ flags: NSEvent.ModifierFlags) {
+        let isDown = flags.intersection(modifierFlags) == modifierFlags
         guard isDown != modifierIsDown else { return }
         modifierIsDown = isDown
         isDown ? onPress() : onRelease?()
