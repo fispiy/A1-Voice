@@ -131,7 +131,7 @@ final class AppContextService {
             windowTitle: windowTitle, role: role, element: targetElement)
         let editorLanguages: Set<SourceLanguage> = editorControl ? Self.editorLanguages(window: window) : []
         let explicitEditorLabel = editorControl && (
-            Self.explicitEditor(targetElement)
+            Self.explicitEditor(targetElement, bundle: bundle, languages: editorLanguages)
                 || HostedEditorReviewEvidence.accepts(
                     documentIdentifier: documentIdentifier, role: role,
                     editorControl: editorControl, languageCount: editorLanguages.count,
@@ -207,6 +207,8 @@ final class AppContextService {
             return .held("The destination control type changed")
         }
         let currentWindow = Self.elementAttribute(kAXWindowAttribute, from: currentElement)
+            ?? Self.elementAttribute(kAXFocusedWindowAttribute,
+                                     from: AXUIElementCreateApplication(app.processIdentifier))
         let currentDocumentIdentifier = Self.documentIdentifier(
             window: currentWindow, element: currentElement)
         let currentWindowTitle = Self.stringAttribute(kAXTitleAttribute, from: currentWindow)
@@ -220,7 +222,7 @@ final class AppContextService {
         }
         let currentEditorLanguages = currentEditorControl ? Self.editorLanguages(window: currentWindow) : []
         let currentExplicitEditor = currentEditorControl && (
-            Self.explicitEditor(currentElement)
+            Self.explicitEditor(currentElement, bundle: original.bundleIdentifier, languages: currentEditorLanguages)
                 || HostedEditorReviewEvidence.accepts(
                     documentIdentifier: currentDocumentIdentifier, role: role,
                     editorControl: currentEditorControl,
@@ -471,10 +473,12 @@ final class AppContextService {
 
     // A source tab can stay visible while focus is in VS Code chat or the terminal.
     // Never treat a title alone as proof that generated code can be delivered.
-    private static func explicitEditor(_ element: AXUIElement?) -> Bool {
+    private static func explicitEditor(_ element: AXUIElement?, bundle: String, languages: Set<SourceLanguage>) -> Bool {
         let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXIdentifierAttribute]
             .compactMap { stringAttribute($0, from: element) }.joined(separator: " ")
-        return EditorEvidence.accepts(labels)
+        return EditorEvidence.accepts(labels) || EditorEvidence.untitledSource(
+            bundle: bundle, description: stringAttribute(kAXDescriptionAttribute, from: element) ?? "",
+            languages: languages)
     }
 
     private static func isEditorControl(
@@ -776,6 +780,11 @@ enum PasteDeliveryGate {
 }
 
 enum EditorEvidence {
+    static func untitledSource(bundle: String, description: String, languages: Set<SourceLanguage>) -> Bool {
+        bundle.lowercased() == "com.microsoft.vscode" && languages.count == 1 &&
+            description.range(of: #"^Untitled-[0-9]+(, preview)?$"#, options: .regularExpression) != nil
+    }
+
     static func accepts(_ labels: String, knownEditorApplication: Bool = false) -> Bool {
         let text = labels.lowercased()
         let rejected = ["terminal", "debug", "console", "search", "find", "chat", "input box", "output", "replace"]

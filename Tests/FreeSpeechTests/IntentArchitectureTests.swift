@@ -59,6 +59,15 @@ final class IntentArchitectureTests: XCTestCase {
         XCTAssertNil(SourceLanguage.automatic.proposal("a equals one"))
     }
 
+    func testVSCodeObservedLabels() {
+        for label in ["Untitled-2", "Untitled-1, preview", "Terminal", "Chat", "Untitled-2, search"] {
+            XCTAssertEqual(EditorEvidence.untitledSource(bundle: "com.microsoft.VSCode",
+                description: label, languages: [.python]), ["Untitled-2", "Untitled-1, preview"].contains(label))
+            XCTAssertFalse(EditorEvidence.untitledSource(bundle: "com.microsoft.VSCode", description: label, languages: []))
+            XCTAssertFalse(EditorEvidence.untitledSource(bundle: "com.google.Chrome", description: label, languages: [.python]))
+        }
+    }
+
     func testBrowserBoundaries() {
         XCTAssertTrue(WebEditorEvidence.knownHost("https://work.replit.com/example"))
         XCTAssertFalse(WebEditorEvidence.knownHost("https://example.org/?tab=replit.com"))
