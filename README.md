@@ -1,26 +1,22 @@
-# A1 Voice
-
 ![A1 Voice — Your voice. Your words. Free.](assets/a1-hero.png)
 
-**Free, open-source dictation for Apple silicon Macs.** Press your dictation shortcut, speak, and release. It starts as **Option + Space**, but you can record any shortcut and choose hold-to-talk or toggle in A1. Speech stays on your Mac and appears in the focused field. No account, subscription, or word limit.
+<p align="center"><strong>Offline dictation for Apple silicon Macs</strong><br>
+macOS 15+ · 25 spoken languages · No subscription · No word limit</p>
 
-[**Download for Mac**](https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg) · [Installation](docs/INSTALL.md) · [Benchmarks](#benchmarks) · [Privacy](PRIVACY.md)
+<p align="center"><a href="#build-from-source">Build on your Mac</a> · <a href="docs/INSTALL.md">Installation</a> · <a href="#dictating-code">Voice to code</a> · <a href="#benchmarks">Benchmarks</a> · <a href="PRIVACY.md">Privacy</a></p>
 
-**Developer alpha** · macOS 15+ · Apple silicon · Current release uses separate voice packs
+> [!IMPORTANT]
+> **Developer preview.** The [last published DMG](https://github.com/fispiy/A1-Voice/releases/tag/v0.3.2) fails Apple's distribution checks. Wait for a notarized download or review and build the source yourself. Never bypass a malware warning.
 
-The [v0.3.2 community build](https://github.com/fispiy/A1-Voice/releases/tag/v0.3.2) is not Apple-notarized. Read the [first-open guidance](docs/INSTALL.md#first-open) before installing.
+Hold your shortcut, speak, and release. A1 transcribes on your Mac and puts the result in the focused editor. You can also record a draft without giving A1 access to other apps.
 
 ![A1 Voice listening. The home window shows the shortcut, language, microphone, writing style and sample history.](assets/product/home-listening.png)
 
 ## Start dictating
 
-**From source** · Choose **Download A1 Voice** once for speech, English cleanup and selection editing (about 2.5 GB combined). A smaller speech-only option is available. With Microphone alone, you can record a draft in A1, edit it and copy it. Enable Accessibility to insert text into other apps.
-
-**From the v0.3.2 disk image**
-
-1. Open the disk image, drag **A1 Voice** to **Applications** and eject the image.
-2. Launch the installed app. Download **Basic Dictation** once and allow Microphone and Accessibility when prompted.
-3. Click in a blank TextEdit document. Hold your displayed shortcut, say “Let’s meet at three,” and release. Press **Command + Z** to check Undo.
+1. **Choose a download.** Start with speech recognition alone or add English cleanup and selection editing. The full set uses about 2.5 GB.
+2. **Allow Microphone** to record. Allow Accessibility if you want direct insertion.
+3. **Try a sentence in TextEdit.** Hold the shortcut shown on Home and say “Let’s meet at three.” Release to insert. Press ⌘Z to undo.
 
 <details>
 <summary>See setup, shortcuts and voice editing</summary>
@@ -52,9 +48,9 @@ Python, JavaScript, TypeScript, Swift, Rust, and Go syntax is built in and adds 
 | --- | --- |
 | “my list equals one two three” | `my_list = [1, 2, 3]` |
 | “print my list” | `print(my_list)` |
-| “dictionary a equals a one b two” | `dictionary_a = {"a": 1, "b": 2}` |
+| “dictionary a equals a one b two” (review) | `dictionary_a = {"a": 1, "b": 2}` |
 | “define class knight” | `class Knight:` |
-| “define self init” after the class header | `def __init__(self):` with class indentation |
+| “define self init” after the class header (review) | `def __init__(self):` with class indentation |
 | “for x in range of y, new line, print x” | a two-line loop with indentation |
 
 The same spoken structures produce idiomatic syntax for the other supported languages. The optional local [VS Code fallback](integrations/vscode/a1-spoken-line/README.md) can convert a supported command that was inserted as literal speech.
@@ -67,15 +63,7 @@ On **151 public English recordings**, running cleanup on every clip lowered word
 
 The selective result is an estimate on the data used to choose the rule. We still need a fresh test set and real measurements from shortcut release to text insertion. [See outcomes, latency and raw numbers](BENCHMARKS.md).
 
-### How does A1 compare on Mac?
-
-| App | Free dictation | Offline on Mac | Individual Pro¹ |
-| --- | --- | --- | ---: |
-| **A1 Voice** | No word limit | Yes, after setup | No fee |
-| [Wispr Flow](https://wisprflow.ai/pricing) | Weekly limit | [Requires internet](https://docs.wisprflow.ai/articles/4048537120-what-to-expect-from-flow-accuracy-and-known-limitations) | $12/mo |
-| [Willow](https://willowvoice.com/pricing) | 2,000 Pro words/week, then unlimited Mini | [Pro model download](https://help.willowvoice.com/en/articles/12854184-willow-pricing-plans-overview) | $12/mo |
-
-¹ USD monthly equivalent with annual billing, checked December 21, 2026. A1 is a developer alpha. A1 has no comparable judged accuracy score against either app. [Comparison protocol](benchmarks/README.md#fair-competitor-run).
+**How does A1 compare with Willow and Wispr Flow?** We have not tested all three on the same recordings. [See the comparison protocol](benchmarks/README.md#fair-competitor-run).
 
 ## Models and languages
 
@@ -104,7 +92,12 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 ## Project status
 
-- The 0.4.8 source passes 160 Swift tests, 23 VS Code integration tests, 92 editor-adapter contract tests, and 127 spoken-code goldens. Opt-in live-model and hardware-dependent checks may skip when their prerequisites are unavailable.
+| Check | Latest local result |
+| --- | --- |
+| Swift suite with offline models | 162 passed · 4 skipped · 0 failed |
+| Optional VS Code extension | 23 passed |
+| Mac distribution | Swift runtime bundled · [Developer ID and notarization pending](docs/RELEASE.md) |
+
 - The 151-clip diagnostic and checked result files are committed for review.
 - Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 
