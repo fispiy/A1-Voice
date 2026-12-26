@@ -21,6 +21,7 @@ swift build --build-tests --disable-sandbox
 swift test --skip-build --disable-sandbox
 
 swift build -c release --disable-sandbox
+"$ROOT_DIR/scripts/test-microphone-signing.sh"
 "$ROOT_DIR/scripts/stage-metal.sh" release
 
 if rg -n --glob '*.swift' --glob '*.plist' \
