@@ -3,10 +3,9 @@
 <p align="center"><strong>Offline dictation for Apple silicon Macs</strong><br>
 macOS 15+ · 25 spoken languages · No subscription · No word limit</p>
 
-<p align="center"><a href="#build-from-source">Build on your Mac</a> · <a href="docs/INSTALL.md">Installation</a> · <a href="#dictating-code">Voice to code</a> · <a href="#benchmarks">Benchmarks</a> · <a href="PRIVACY.md">Privacy</a></p>
+<p align="center"><a href="https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg"><strong>Download for Mac ↓</strong></a> · <a href="docs/INSTALL.md">Installation</a> · <a href="#dictating-code">Voice to code</a> · <a href="#benchmarks">Benchmarks</a> · <a href="PRIVACY.md">Privacy</a></p>
 
-> [!IMPORTANT]
-> **Developer preview.** The [last published DMG](https://github.com/fispiy/A1-Voice/releases/tag/v0.3.2) fails Apple's distribution checks. Wait for a notarized download or review and build the source yourself. Never bypass a malware warning.
+<p align="center">v0.4.9 · Developer ID signed and notarized by Apple · <a href="https://github.com/fispiy/A1-Voice/releases/tag/v0.4.9">Release notes</a></p>
 
 Hold your shortcut, speak, and release. A1 transcribes on your Mac and puts the result in the focused editor. You can also record a draft without giving A1 access to other apps.
 
@@ -14,7 +13,9 @@ Hold your shortcut, speak, and release. A1 transcribes on your Mac and puts the 
 
 ## Start dictating
 
-1. **Choose a download.** Start with speech recognition alone or add English cleanup and selection editing. The full set uses about 2.5 GB.
+Open the DMG, drag **A1 Voice** into **Applications**, eject the disk image and launch A1 from Applications.
+
+1. **Choose a voice pack.** Start with speech recognition alone or add English cleanup and selection editing. The full set uses about 2.5 GB.
 2. **Allow Microphone** to record. Allow Accessibility if you want direct insertion.
 3. **Try a sentence in TextEdit.** Hold the shortcut shown on Home and say “Let’s meet at three.” Release to insert. Press ⌘Z to undo.
 
@@ -96,9 +97,9 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 | --- | --- |
 | Swift suite with offline models | 162 passed · 4 skipped · 0 failed |
 | Optional VS Code extension | 23 passed |
-| Mac distribution | Swift runtime bundled · [Developer ID and notarization pending](docs/RELEASE.md) |
+| Mac distribution | Swift runtime bundled · [App and DMG notarized](docs/RELEASE.md) |
 
 - The 151-clip diagnostic and checked result files are committed for review.
-- Remaining 1.0 work includes notarized distribution, paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
+- Remaining 1.0 work includes paired holdout evaluation, live stop-to-insert measurement, native-speaker multilingual evaluation, and ≥99.5% insertion success across the application matrix.
 
 [Source and reproducibility](SOURCE.md) · [Research](RESEARCH.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [GPL-3.0-or-later](LICENSE)

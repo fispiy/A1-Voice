@@ -2,15 +2,26 @@
 
 A1 Voice runs on Apple silicon Macs with macOS 15 or later. Transcription stays on your Mac after the one-time voice-pack download.
 
-## Before installing
+## Install the signed release
 
-The current GitHub DMG (v0.3.2) failed Gatekeeper assessment. Apple’s distribution check also identified a runtime search path into Xcode. The source now bundles the Swift library. A notarized release is still pending.
+1. Quit any older copy of A1. [Download A1 Voice 0.4.9](https://github.com/fispiy/A1-Voice/releases/download/v0.4.9/A1-Voice.dmg).
+2. Open **A1-Voice.dmg**, drag **A1 Voice** onto **Applications** and eject the disk image.
+3. Launch **A1 Voice** from Applications. Choose **Speech only** to start small, or download all three packs.
+
+If dragging does not copy the app, select **A1 Voice** inside the disk image and press **⌘C**. Press **⇧⌘A** in Finder to open Applications, then **⌘V**. Eject the image before opening the installed copy.
+
+The app and DMG are signed by **John Sellers (6DY9K9A299)** and notarized by Apple. Xcode is unnecessary for the downloaded app. The original v0.3.2 installer predates notarization. Replace it with this version.
+
+<details>
+<summary>Verify the v0.4.9 download</summary>
+
+Run <code>shasum -a 256 ~/Downloads/A1-Voice.dmg</code>. The expected SHA-256 is <code>f323f2d06e3831f527aaac1283b52d214f2d1224214d1fd55493f64bdd2c49e4</code>.
+
+</details>
 
 **If you see a malware or damage warning, stop.** Do not override the alert or disable security protections. Record the exact wording, source URL, version and macOS version. See [Apple’s explanation of Mac alerts](https://support.apple.com/en-us/102445).
 
-For now, [build from reviewed source](../README.md#build-from-source) or wait for a release marked Developer ID signed and notarized. Once available, drag the app to Applications, eject the image and launch from Applications. Only then grant permissions.
-
-## Source builds with unified setup
+## Voice packs and permissions
 
 Choose **Download A1 Voice** once. The three local components install in order. You can start dictating when speech recognition is ready. Retry after a failed stage from Downloads. Completed stages stay installed. A smaller **Speech only** choice includes recognition, basic formatting and exact commands. Free-form rewriting requires the editor model.
 
@@ -29,7 +40,7 @@ Start with TextEdit if you want to confirm setup before using a browser or Elect
 3. In System Settings → Privacy & Security → Accessibility, remove old A1 entries and add `/Applications/A1 Voice.app` if necessary.
 4. Turn its switch on, reopen A1 from Applications, and click **Check again**.
 
-Accessibility permission belongs to the exact installed application. Replacing an ad-hoc signed development build can make macOS ask again; a future notarized release will make this smoother.
+Accessibility permission belongs to the exact installed application. Moving from a development build to the Developer ID release may require granting permission again.
 
 ## Build it yourself
 
