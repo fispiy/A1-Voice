@@ -43,6 +43,7 @@ if [[ -n "${A1_NOTARY_PROFILE:-}" ]]; then
   [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]] || { echo "Developer ID Application required"; exit 1; }
   sign_args+=(--timestamp --options runtime)
 fi
+codesign "${sign_args[@]}" "$APP_DIR/Contents/MacOS/mlx.metallib"
 for library in "$APP_DIR"/Contents/Frameworks/*.dylib(N); do
   codesign "${sign_args[@]}" "$library"
 done
