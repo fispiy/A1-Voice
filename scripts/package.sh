@@ -37,9 +37,26 @@ cp "Resources/A1-logo.svg" "$OUTPUT_DIR/A1-logo.svg"
 cp "Resources/mlx.metallib.provenance.json" "$OUTPUT_DIR/mlx.metallib.provenance.json"
 cp "SOURCE.md" "$OUTPUT_DIR/SOURCE.md"
 
-codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"
+"$ROOT_DIR/scripts/embed-runtime.sh" "$APP_DIR"
+sign_args=(--force --sign "$SIGN_IDENTITY")
+if [[ -n "${A1_NOTARY_PROFILE:-}" ]]; then
+  [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]] || { echo "Developer ID Application required"; exit 1; }
+  sign_args+=(--timestamp --options runtime)
+fi
+for library in "$APP_DIR"/Contents/Frameworks/*.dylib(N); do
+  codesign "${sign_args[@]}" "$library"
+done
+codesign "${sign_args[@]}" "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
+if [[ -n "${A1_NOTARY_PROFILE:-}" ]]; then
+  archive="$(mktemp -d)/A1.zip"
+  ditto -c -k --keepParent "$APP_DIR" "$archive"
+  xcrun notarytool submit "$archive" --keychain-profile "$A1_NOTARY_PROFILE" --wait
+  xcrun stapler staple "$APP_DIR"
+  rm "$archive"
+  rmdir "${archive:h}"
+fi
 mkdir -p "$DIST_DIR"
 ditto "$APP_DIR" "$DIST_DIR/A1 Voice.app"
 "$ROOT_DIR/scripts/create-applications-alias.sh" "$DIST_DIR/Applications"
@@ -63,5 +80,11 @@ create-dmg \
   --overwrite \
   "$DMG_PATH" "$DIST_DIR"
 
+if [[ -n "${A1_NOTARY_PROFILE:-}" ]]; then
+  codesign "${sign_args[@]}" "$DMG_PATH"
+  xcrun notarytool submit "$DMG_PATH" --keychain-profile "$A1_NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DMG_PATH"
+  "$ROOT_DIR/scripts/check-release.sh" "$DMG_PATH"
+fi
 echo "$APP_DIR"
 echo "$DMG_PATH"
