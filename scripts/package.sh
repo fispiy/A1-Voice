@@ -47,7 +47,8 @@ codesign "${sign_args[@]}" "$APP_DIR/Contents/MacOS/mlx.metallib"
 for library in "$APP_DIR"/Contents/Frameworks/*.dylib(N); do
   codesign "${sign_args[@]}" "$library"
 done
-codesign "${sign_args[@]}" "$APP_DIR"
+codesign "${sign_args[@]}" --entitlements "$ROOT_DIR/Resources/A1Voice.entitlements" "$APP_DIR"
+"$ROOT_DIR/scripts/check-microphone.sh" "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
 if [[ -n "${A1_NOTARY_PROFILE:-}" ]]; then
