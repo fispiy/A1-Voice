@@ -59,6 +59,15 @@ final class IntentArchitectureTests: XCTestCase {
         XCTAssertNil(SourceLanguage.automatic.proposal("a equals one"))
     }
 
+    func testNamedSourceMustMatchWindowAndLanguage() {
+        let bundle = "com.microsoft.VSCode"
+        XCTAssertTrue(EditorEvidence.namedSource(bundle: bundle, title: "test.py", description: "test.py", languages: []))
+        for label in ["other.py", "Terminal", "Search", ""] {
+            XCTAssertFalse(EditorEvidence.namedSource(bundle: bundle, title: "test.py", description: label, languages: []))
+        }
+        XCTAssertFalse(EditorEvidence.namedSource(bundle: bundle, title: "test.py", description: "test.py", languages: [.swift]))
+    }
+
     func testVSCodeObservedLabels() {
         for label in ["Untitled-2", "Untitled-1, preview", "Terminal", "Chat", "Untitled-2, search"] {
             XCTAssertEqual(EditorEvidence.untitledSource(bundle: "com.microsoft.VSCode",

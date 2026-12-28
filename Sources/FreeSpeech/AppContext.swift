@@ -62,6 +62,11 @@ enum InsertionResult: Equatable {
 final class AppContextService {
     func capture() -> AppContextSnapshot {
         let application = NSWorkspace.shared.frontmostApplication
+        if let app = application, ["com.microsoft.vscode", "com.openai.codex", "com.openai.chat"].contains(app.bundleIdentifier?.lowercased() ?? ""),
+           Self.focusedElement() == nil {
+            let ax = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        }
         let element = Self.focusedElement()
         let appName = application?.localizedName ?? "Unknown app"
         let bundle = application?.bundleIdentifier ?? ""
@@ -131,7 +136,7 @@ final class AppContextService {
             windowTitle: windowTitle, role: role, element: targetElement)
         let editorLanguages: Set<SourceLanguage> = editorControl ? Self.editorLanguages(window: window) : []
         let explicitEditorLabel = editorControl && (
-            Self.explicitEditor(targetElement, bundle: bundle, languages: editorLanguages)
+            Self.explicitEditor(targetElement, title: windowTitle, bundle: bundle, languages: editorLanguages)
                 || HostedEditorReviewEvidence.accepts(
                     documentIdentifier: documentIdentifier, role: role,
                     editorControl: editorControl, languageCount: editorLanguages.count,
@@ -222,7 +227,7 @@ final class AppContextService {
         }
         let currentEditorLanguages = currentEditorControl ? Self.editorLanguages(window: currentWindow) : []
         let currentExplicitEditor = currentEditorControl && (
-            Self.explicitEditor(currentElement, bundle: original.bundleIdentifier, languages: currentEditorLanguages)
+            Self.explicitEditor(currentElement, title: currentWindowTitle, bundle: original.bundleIdentifier, languages: currentEditorLanguages)
                 || HostedEditorReviewEvidence.accepts(
                     documentIdentifier: currentDocumentIdentifier, role: role,
                     editorControl: currentEditorControl,
@@ -433,7 +438,7 @@ final class AppContextService {
         let system = AXUIElementCreateSystemWide()
         if let focused = elementAttribute(kAXFocusedUIElementAttribute, from: system) { return focused }
         guard let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier == "com.openai.codex" else { return nil }
+              ["com.openai.codex", "com.microsoft.vscode", "com.openai.chat"].contains(app.bundleIdentifier?.lowercased() ?? "") else { return nil }
         return elementAttribute(kAXFocusedUIElementAttribute,
                                 from: AXUIElementCreateApplication(app.processIdentifier))
     }
@@ -497,10 +502,12 @@ final class AppContextService {
 
     // A source tab can stay visible while focus is in VS Code chat or the terminal.
     // Never treat a title alone as proof that generated code can be delivered.
-    private static func explicitEditor(_ element: AXUIElement?, bundle: String, languages: Set<SourceLanguage>) -> Bool {
+    private static func explicitEditor(_ element: AXUIElement?, title: String?, bundle: String, languages: Set<SourceLanguage>) -> Bool {
         let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXIdentifierAttribute]
             .compactMap { stringAttribute($0, from: element) }.joined(separator: " ")
-        return EditorEvidence.accepts(labels) || EditorEvidence.untitledSource(
+        return EditorEvidence.namedSource(bundle: bundle, title: title,
+            description: stringAttribute(kAXDescriptionAttribute, from: element) ?? "", languages: languages)
+            || EditorEvidence.accepts(labels) || EditorEvidence.untitledSource(
             bundle: bundle, description: stringAttribute(kAXDescriptionAttribute, from: element) ?? "",
             languages: languages)
     }
@@ -804,6 +811,16 @@ enum PasteDeliveryGate {
 }
 
 enum EditorEvidence {
+    static func namedSource(bundle: String, title: String?, description: String, languages: Set<SourceLanguage>) -> Bool {
+        guard bundle.lowercased() == "com.microsoft.vscode", let title,
+              accepts(description, knownEditorApplication: true),
+              title.components(separatedBy: " — ")[0].components(separatedBy: " - ")[0]
+                .trimmingCharacters(in: CharacterSet(charactersIn: "●•* ")) == description,
+              let language = SourceLanguage.detect(bundle: bundle, document: nil, title: title)
+        else { return false }
+        return languages.isEmpty || languages == [language]
+    }
+
     static func untitledSource(bundle: String, description: String, languages: Set<SourceLanguage>) -> Bool {
         bundle.lowercased() == "com.microsoft.vscode" && languages.count == 1 &&
             description.range(of: #"^Untitled-[0-9]+(, preview)?$"#, options: .regularExpression) != nil
