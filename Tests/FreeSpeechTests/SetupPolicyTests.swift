@@ -57,3 +57,14 @@ final class SetupPolicyTests: XCTestCase {
         XCTAssertTrue(heartbeat)
     }
 }
+
+extension SetupPolicyTests {
+    func testDownloadProgressIsBoundedAndNeverRegressesAfterPreparation() {
+        let partial = SpeechInstallProgress.transfer(0.56)
+        XCTAssertEqual(partial.advancing(to: .transfer(0.10)), partial)
+        XCTAssertEqual(partial.advancing(to: .transfer(.nan)), partial)
+        XCTAssertEqual(partial.advancing(to: .transfer(2)), .transfer(1))
+        XCTAssertEqual(partial.advancing(to: .preparing), .preparing)
+        XCTAssertEqual(SpeechInstallProgress.preparing.advancing(to: partial), .preparing)
+    }
+}

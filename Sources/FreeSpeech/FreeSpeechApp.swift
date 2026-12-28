@@ -7,10 +7,13 @@ struct A1VoiceApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        Settings {
-            SettingsView(model: appDelegate.model)
-                .frame(minWidth: 900, idealWidth: 1050, minHeight: 620, idealHeight: 740)
-        }
+        Settings { EmptyView() }
+            .commands {
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings…") { appDelegate.showPreferences() }
+                        .keyboardShortcut(",", modifiers: .command)
+                }
+            }
     }
 }
 
@@ -45,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Copy Held Draft and Dismiss", action: #selector(copyHeldDraft), keyEquivalent: "")
         menu.addItem(withTitle: "Copy Recent Successful Dictation", action: #selector(copyRecentSuccess), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Open A1 Voice", action: #selector(openSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: "Open A1 Voice", action: #selector(openSettings), keyEquivalent: "")
         menu.addItem(withTitle: "Quit A1 Voice", action: #selector(quit), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
@@ -138,6 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func cancelDictation() { model.cancelDictation() }
     @objc private func copyHeldDraft() { model.copyPendingDraft() }
     @objc private func copyRecentSuccess() { model.copyRecentSuccess() }
+
+    func showPreferences() {
+        model.showingPreferences = true
+        openSettings()
+    }
 
     @objc private func openSettings() {
         let window: NSWindow

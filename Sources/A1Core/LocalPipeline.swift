@@ -75,12 +75,24 @@ public actor LocalASREngine {
     public init() {}
     public var isReady: Bool { manager != nil }
 
-    public func prepare(allowDownload: Bool = true) async throws {
+    public func prepare(
+        allowDownload: Bool = true,
+        onProgress: (@Sendable (SpeechInstallProgress) -> Void)? = nil
+    ) async throws {
         guard manager == nil else { return }
         let previousOfflineMode = ModelHub.offlineMode
         ModelHub.offlineMode = !allowDownload
         defer { ModelHub.offlineMode = previousOfflineMode }
-        let models = try await AsrModels.downloadAndLoad(version: .v3)
+        let models = try await AsrModels.downloadAndLoad(version: .v3) { progress in
+            switch progress.phase {
+            case .listing: break
+            case .downloading:
+                onProgress?(.transfer(progress.fractionCompleted))
+            case .compiling:
+                onProgress?(.preparing)
+            }
+        }
+        onProgress?(.preparing)
         let manager = AsrManager()
         try await manager.loadModels(models)
         self.manager = manager
@@ -829,5 +841,17 @@ public enum WritingProfile: String, CaseIterable, Codable, Identifiable {
                 "codesandbox.io", "github.dev", "vscode.dev", "codepen.io", "jsfiddle.net",
                 "onecompiler.com", "programiz.com", "onlinegdb.com", "ideone.com"]
             .contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+}
+
+public enum SpeechInstallProgress: Equatable, Sendable {
+    case transfer(Double)
+    case preparing
+
+    public func advancing(to next: Self) -> Self {
+        if case .preparing = self { return self }
+        guard case .transfer(let fraction) = next else { return .preparing }
+        guard fraction.isFinite, case .transfer(let previous) = self else { return self }
+        return .transfer(min(1, max(previous, fraction)))
     }
 }

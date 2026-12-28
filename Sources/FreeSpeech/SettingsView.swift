@@ -6,7 +6,14 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
-    @State private var page: Page = .home
+    @State private var lastPage: Page = .home
+    private var page: Page {
+        get { model.showingPreferences ? .settings : lastPage }
+        nonmutating set {
+            model.showingPreferences = newValue == .settings
+            if newValue != .settings { lastPage = newValue }
+        }
+    }
     @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
 
     private enum Page: String, CaseIterable, Identifiable {
@@ -36,7 +43,7 @@ struct SettingsView: View {
 
     var body: some View {
         Group {
-            if ready {
+            if ready || model.showingPreferences {
                 appShell
             } else {
                 FirstRunSetup(
@@ -62,10 +69,10 @@ struct SettingsView: View {
 
                 VStack(spacing: 3) {
                     ForEach(Page.allCases.filter { $0 != .settings }) { item in
-                        SidebarButton(page: item, selection: $page)
+                        SidebarButton(page: item, selection: Binding(get: { page }, set: { page = $0 }))
                     }
                     Spacer()
-                    SidebarButton(page: .settings, selection: $page)
+                    SidebarButton(page: .settings, selection: Binding(get: { page }, set: { page = $0 }))
                 }
             }
             .padding(.bottom, 14)
@@ -584,12 +591,38 @@ private struct BehaviorChoice: View {
 
 private struct DownloadControl: View {
     @ObservedObject var model: AppModel
+    private var progressDetail: String {
+        switch model.speechProgress {
+        case .transfer(let value) where value <= 0: return "Connecting · About 600 MB"
+        case .transfer, .preparing: return "Preparing speech recognition on this Mac…"
+        case nil: return "Installing on this Mac…"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             if model.restoringPacks {
                 ProgressView("Checking this Mac…")
             } else if let stage = model.installStep {
-                HStack { ProgressView().controlSize(.small); Text(stage) }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(stage).font(.headline)
+                        Spacer()
+                        if case .transfer(let value) = model.speechProgress, value > 0, value < 1 {
+                            Text(value, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                    if case .transfer(let value) = model.speechProgress, value > 0, value < 1 {
+                        ProgressView(value: value).progressViewStyle(.linear)
+                            .accessibilityLabel("Speech pack download")
+                        Text("Downloading · About 600 MB").font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView().progressViewStyle(.linear).accessibilityLabel(stage)
+                        Text(progressDetail).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(16).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 12))
                 if model.corePack == .ready {
                     Text("You can dictate while the rest downloads.").font(.caption)
                 }

@@ -275,6 +275,9 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @Published var showingPreferences = false
+    @Published private(set) var speechProgress: SpeechInstallProgress?
+    private var speechInstallID: UUID?
     @Published private(set) var installStep: String?
     @Published private(set) var restoringPacks = true
     @Published private(set) var installIssue: String?
@@ -322,7 +325,19 @@ final class AppModel: ObservableObject {
                 setPack(component, .installing)
                 do {
                     switch component {
-                    case .speech: try await asr.prepare()
+                    case .speech:
+                        let id = UUID()
+                        speechInstallID = id
+                        speechProgress = .transfer(0)
+                        defer { speechInstallID = nil; speechProgress = nil }
+                        try await asr.prepare { [weak self] update in
+                            Task { @MainActor [weak self] in
+                                guard let self, self.speechInstallID == id,
+                                      let current = self.speechProgress else { return }
+                                let next = current.advancing(to: update)
+                                if current != next { self.speechProgress = next }
+                            }
+                        }
                     case .polish: try await cleanup.prepare()
                     case .editor: try await writer.prepare()
                     }
