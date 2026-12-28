@@ -5,7 +5,7 @@ macOS 15+ · 25 spoken languages · No subscription · No word limit</p>
 
 <p align="center"><a href="https://github.com/fispiy/A1-Voice/releases/latest/download/A1-Voice.dmg"><strong>Download for Mac ↓</strong></a> · <a href="docs/INSTALL.md">Installation</a> · <a href="#dictating-code">Voice to code</a> · <a href="#benchmarks">Benchmarks</a> · <a href="PRIVACY.md">Privacy</a></p>
 
-<p align="center">v0.4.9 · Developer ID signed and notarized by Apple · <a href="https://github.com/fispiy/A1-Voice/releases/tag/v0.4.9">Release notes</a></p>
+<p align="center">v0.4.10 · Developer ID signed and notarized by Apple · <a href="https://github.com/fispiy/A1-Voice/releases/tag/v0.4.10">Release notes</a></p>
 
 Hold your shortcut, speak, and release. A1 transcribes on your Mac and puts the result in the focused editor. You can also record a draft without giving A1 access to other apps.
 

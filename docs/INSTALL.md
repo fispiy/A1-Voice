@@ -4,7 +4,7 @@ A1 Voice runs on Apple silicon Macs with macOS 15 or later. Transcription stays 
 
 ## Install the signed release
 
-1. Quit any older copy of A1. [Download A1 Voice 0.4.9](https://github.com/fispiy/A1-Voice/releases/download/v0.4.9/A1-Voice.dmg).
+1. Quit any older copy of A1. [Download A1 Voice 0.4.10](https://github.com/fispiy/A1-Voice/releases/download/v0.4.10/A1-Voice.dmg).
 2. Open **A1-Voice.dmg**, drag **A1 Voice** onto **Applications** and eject the disk image.
 3. Launch **A1 Voice** from Applications. Choose **Speech only** to start small, or download all three packs.
 
@@ -13,9 +13,9 @@ If dragging does not copy the app, select **A1 Voice** inside the disk image and
 The app and DMG are signed by **John Sellers (6DY9K9A299)** and notarized by Apple. Xcode is unnecessary for the downloaded app. The original v0.3.2 installer predates notarization. Replace it with this version.
 
 <details>
-<summary>Verify the v0.4.9 download</summary>
+<summary>Verify the v0.4.10 download</summary>
 
-Run <code>shasum -a 256 ~/Downloads/A1-Voice.dmg</code>. The expected SHA-256 is <code>f323f2d06e3831f527aaac1283b52d214f2d1224214d1fd55493f64bdd2c49e4</code>.
+Run <code>shasum -a 256 ~/Downloads/A1-Voice.dmg</code>. The expected SHA-256 is <code>0a8d4f859c28fe93a3b9c7c3bad241998b713f672e264ae3cc8576cbefb155c6</code>.
 
 </details>
 
