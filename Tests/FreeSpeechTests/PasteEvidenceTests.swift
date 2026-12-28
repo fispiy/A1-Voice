@@ -3,6 +3,19 @@ import XCTest
 @testable import A1Voice
 
 final class PasteEvidenceTests: XCTestCase {
+    func testEmptyComposerRequiresExactReadbackAndCaret() {
+        func verified(_ before: String, _ after: String, _ end: Int, selection: Int = 0) -> Bool {
+            PasteEvidence.replacedPlaceholder(before: before, after: after,
+                range: .init(location: 0, length: selection), text: "🙂",
+                finalRange: .init(location: end, length: 0))
+        }
+        XCTAssertTrue(verified("\n", "🙂", 2))
+        XCTAssertFalse(verified("\n", "🙂", 1))
+        XCTAssertFalse(verified("\n", "🙂🙂", 2))
+        XCTAssertFalse(verified("x", "🙂", 2))
+        XCTAssertFalse(verified("\n", "🙂", 2, selection: 1))
+    }
+
     func testExactSpliceOnly() {
         let caret = TextRange(location: 2, length: 0)
         for after in ["🙂abc!", "🙂abcabc!", "🙂!abc", "🙂xyz!", "🙂!", nil] {

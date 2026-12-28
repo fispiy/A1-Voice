@@ -403,6 +403,11 @@ final class AppContextService {
             if PasteEvidence.matches(before: before, after: after, range: range, text: text) {
                 return .inserted
             }
+            if before == "\n", original.role == "AXTextArea",
+               PasteEvidence.replacedPlaceholder(before: before, after: after, range: range, text: text,
+                   finalRange: Self.rangeAttribute(kAXSelectedTextRangeAttribute, from: originalFocusedElement)) {
+                return .inserted
+            }
             // Large documents may only expose parameterized range reads.
             if before == nil, let range, range.location >= 0, range.length == 0,
                let count, count >= range.location, count <= Int.max - text.utf16.count,
@@ -908,6 +913,15 @@ enum PasteConfirmationDelay {
 }
 
 enum PasteEvidence {
+    // Chromium exposes a single LF in an empty composer, removed on first input.
+    static func replacedPlaceholder(before: String?, after: String?, range: TextRange?,
+                                    text: String, finalRange: TextRange?) -> Bool {
+        guard before == "\n", let after, !text.isEmpty, text != before,
+              range?.location == 0, range?.length == 0,
+              finalRange?.location == text.utf16.count, finalRange?.length == 0 else { return false }
+        return after.utf16.elementsEqual(text.utf16)
+    }
+
     static func matches(before: String?, after: String?, range: TextRange?, text: String) -> Bool {
         guard let before, let after, !text.isEmpty else { return false }
         // Without a caret, only an empty field proves the insertion position.
