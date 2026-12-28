@@ -60,7 +60,6 @@ if [[ -n "${A1_NOTARY_PROFILE:-}" ]]; then
   rmdir "${archive:h}"
 fi
 mkdir -p "$DIST_DIR"
-ditto "$APP_DIR" "$DIST_DIR/A1 Voice.app"
 "$ROOT_DIR/scripts/create-applications-alias.sh" "$DIST_DIR/Applications"
 command -v create-dmg >/dev/null || {
   echo "Install the free MIT-licensed packaging tool with: brew install create-dmg"
@@ -74,7 +73,7 @@ create-dmg \
   --window-size 660 400 \
   --text-size 13 \
   --icon-size 112 \
-  --icon "A1 Voice.app" 180 215 \
+  --add-folder "A1 Voice.app" "$APP_DIR" 180 215 \
   --icon "Applications" 480 215 \
   --hide-extension "A1 Voice.app" \
   --filesystem APFS \
