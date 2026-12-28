@@ -77,7 +77,7 @@ create-dmg \
   --icon "A1 Voice.app" 180 215 \
   --icon "Applications" 480 215 \
   --hide-extension "A1 Voice.app" \
-  --sandbox-safe --filesystem HFS+ \
+  --filesystem APFS \
   --no-internet-enable \
   --overwrite \
   "$DMG_PATH" "$DIST_DIR"
