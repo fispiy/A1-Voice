@@ -185,7 +185,6 @@ final class AppModel: ObservableObject {
         heldDrafts.hold(PendingDraft(text: text, outcome: .held, reason: reason,
             destination: "A1 Voice", createdAt: Date()))
         finishQuietly()
-        showingRecovery = true
     }
     private let asr = LocalASREngine()
     private let cleanup = LocalCleanupEngine()

@@ -222,21 +222,6 @@ private struct HomePage: View {
                     .padding(14).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 11))
                 }
 
-                if model.recentSuccessfulText != nil, !model.firstUseComplete {
-                    HStack(spacing: 14) {
-                        Image(systemName: "arrow.uturn.backward.circle").font(.title2)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Confirm undo once").fontWeight(.semibold)
-                            Text("Return to the destination and press Command–Z. The inserted sentence should disappear.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Undo worked", action: model.confirmFirstUseUndo)
-                            .buttonStyle(.borderedProminent).tint(A1Brand.ink)
-                    }
-                    .padding(16).overlay(RoundedRectangle(cornerRadius: 14).stroke(A1Brand.hairline))
-                }
-
                 HistoryTable(model: model, query: $query)
             }
             .frame(maxWidth: 1000, alignment: .leading)
