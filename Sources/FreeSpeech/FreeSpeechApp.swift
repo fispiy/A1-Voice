@@ -55,6 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         model.onShortcutChange = { [weak self] in self?.configureHotKeys() }
         configureHotKeys()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(prepareEditorFocus),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
         let defaults = UserDefaults.standard
         if !model.firstUseComplete && !defaults.bool(forKey: "presentedA1Setup") {
@@ -96,6 +99,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         return true
+    }
+
+    // Electron may need time to expose its focused text area before the first shortcut.
+    @objc private func prepareEditorFocus(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.bundleIdentifier?.lowercased() == "com.microsoft.vscode", AXIsProcessTrusted() else { return }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        var focused: CFTypeRef?
+        AXUIElementSetMessagingTimeout(ax, 0.1)
+        if AXUIElementCopyAttributeValue(ax, kAXFocusedUIElementAttribute as CFString, &focused) != .success || focused == nil {
+            AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

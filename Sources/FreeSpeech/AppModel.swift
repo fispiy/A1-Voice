@@ -512,36 +512,43 @@ final class AppModel: ObservableObject {
                     }
                     let preference = codeLanguage == .automatic
                         ? (originalSnapshot.editorLanguageHint ?? .automatic) : codeLanguage
-                    if preference == .automatic, originalSnapshot.canPreviewCode,
-                       !originalSnapshot.requiresExplicitInsertionReview,
-                       let snippet = LiteralOutput.render(raw, title: originalSnapshot.windowTitle,
+                    let snippet: String
+                    let languageLabel: String
+                    let needsReview: Bool
+                    let inferredMap: Bool
+                    if preference == .automatic,
+                       SourceLanguage.isEditor(originalSnapshot.bundleIdentifier),
+                       let literal = LiteralOutput.render(raw, title: originalSnapshot.windowTitle,
                                                           document: originalSnapshot.documentIdentifier) {
-                        lastFinalTranscript = snippet
-                        liveTranscript = snippet
-                        await finish(snippet, sessionID: id, snapshot: originalSnapshot,
-                                     mode: .dictation, preserveCodeWhitespace: true, directVerifiedCode: true)
-                        return
+                        snippet = literal
+                        languageLabel = literal.hasPrefix("puts(") ? "C" : "Java"
+                        needsReview = false
+                        inferredMap = false
+                    } else {
+                        guard let language = SourceLanguage.detect(
+                            bundle: originalSnapshot.bundleIdentifier, document: originalSnapshot.documentIdentifier,
+                            title: originalSnapshot.windowTitle, preference: preference, editorContext: true) else {
+                            recover("Check source language")
+                            return
+                        }
+                        guard let proposal = language.proposal(raw, preceding: originalSnapshot.contextBefore) else {
+                            recover("Unclear code command")
+                            return
+                        }
+                        // The old header renderer can propose invalid source fragments.
+                        // Fail closed until these constructs have structured scope checks.
+                        guard proposal.safeForEditor(language: language, preceding: originalSnapshot.contextBefore) else {
+                            recover("Check syntax or scope")
+                            return
+                        }
+                        snippet = proposal.text
+                        languageLabel = language.rawValue
+                        needsReview = proposal.needsReview
+                        inferredMap = proposal.kind == .inferredMap
                     }
-                    guard let language = SourceLanguage.detect(
-                        bundle: originalSnapshot.bundleIdentifier, document: originalSnapshot.documentIdentifier,
-                        title: originalSnapshot.windowTitle, preference: preference, editorContext: true) else {
-                        recover("Check source language")
-                        return
-                    }
-                    guard let proposal = language.proposal(raw, preceding: originalSnapshot.contextBefore) else {
-                        recover("Unclear code command")
-                        return
-                    }
-                    // The old header renderer can propose invalid source fragments.
-                    // Fail closed until these constructs have structured scope checks.
-                    guard proposal.safeForEditor(language: language, preceding: originalSnapshot.contextBefore) else {
-                        recover("Check syntax or scope")
-                        return
-                    }
-                    let snippet = proposal.text
                     lastFinalTranscript = snippet
                     liveTranscript = snippet
-                    if !proposal.needsReview,
+                    if !needsReview,
                        !(confirmBrowserInsertions && originalSnapshot.requiresExplicitInsertionReview),
                        CodeDeliveryPolicy.insertsDirectly(
                         grammarMatched: true,
@@ -555,8 +562,8 @@ final class AppModel: ObservableObject {
                     }
                     codeReview = true
                     copyOnlyReview = !originalSnapshot.canPreviewCode || !originalSnapshot.editorControl
-                    reviewReason = language.rawValue + (copyOnlyReview ? " · Copy only"
-                        : proposal.kind == .inferredMap ? " · Check pairs" : " · Review")
+                    reviewReason = languageLabel + (copyOnlyReview ? " · Copy only"
+                        : inferredMap ? " · Check pairs" : " · Review")
                     originalForReview = raw
                     pendingInsertionText = snippet
                     pendingInsertionSnapshot = originalSnapshot

@@ -135,3 +135,14 @@ extension IntentArchitectureTests {
         XCTAssertNil(LiteralOutput.render("print variable", title: "main.c", document: nil))
     }
 }
+
+extension IntentArchitectureTests {
+    func testVSCodeCPrintWithElectronRisk() throws {
+        let bundle = "com.microsoft.VSCode"
+        XCTAssertTrue(DestinationRiskClassifier.requiresExplicitReview(appName: "Code", bundleIdentifier: bundle, role: "AXTextArea", subrole: "", hasElectronFramework: true))
+        XCTAssertTrue(EditorEvidence.namedSource(bundle: bundle, title: "main.c — example", description: "main.c", languages: []))
+        XCTAssertEqual(LiteralOutput.render("Print hello, world.", title: "main.c — example", document: "file:///tmp/main.c"), #"puts("Hello World");"#)
+        XCTAssertTrue(CodeDeliveryPolicy.insertsDirectly(grammarMatched: true, canPreviewCode: true, editorControl: true))
+        XCTAssertFalse(CodeDeliveryPolicy.insertsDirectly(grammarMatched: true, canPreviewCode: false, editorControl: true))
+    }
+}

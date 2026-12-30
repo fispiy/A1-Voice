@@ -949,7 +949,7 @@ enum LiteralOutput {
         var phrase = speech.trimmingCharacters(in: .whitespaces)
         if phrase.last == "." { phrase.removeLast() }
         let value: String
-        if phrase.lowercased() == "print hello world" { value = "Hello World" }
+        if ["print hello world", "print hello, world", "print, hello world", "print, hello, world"].contains(phrase.lowercased()) { value = "Hello World" }
         else if phrase.lowercased().hasPrefix("print quote "), phrase.lowercased().hasSuffix(" end quote"),
                 phrase.count > 22 {
             value = String(phrase.dropFirst(12).dropLast(10))
