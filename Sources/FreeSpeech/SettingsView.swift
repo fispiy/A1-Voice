@@ -91,6 +91,12 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .task(id: model.canInsert) {
+            while !model.canInsert && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                model.refreshInsertionAccess()
+            }
+        }
         .onChange(of: model.pendingDraft?.id) { _, id in if id != nil { page = .home } }
     }
 
@@ -144,7 +150,7 @@ private struct HomePage: View {
                                 Button("Cancel", role: .cancel, action: model.cancelDictation)
                             }
                         }
-                        Text("In Privacy & Security → Accessibility, add A1 Voice from Applications if it is missing.")
+                        Text("In Accessibility, enable A1 Voice. Already on? Remove the old entry with −, then use + to add A1 Voice from Applications.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -591,6 +597,7 @@ private struct BehaviorChoice: View {
 
 private struct DownloadControl: View {
     @ObservedObject var model: AppModel
+    @State private var delayed = false
     private var progressDetail: String {
         switch model.speechProgress {
         case .transfer(let value) where value <= 0: return "Connecting · About 600 MB"
@@ -623,6 +630,15 @@ private struct DownloadControl: View {
                     }
                 }
                 .padding(16).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 12))
+                .task(id: stage + String(describing: model.speechProgress)) {
+                    delayed = false
+                    do { try await Task.sleep(for: .seconds(45)) } catch { return }
+                    delayed = true
+                }
+                if delayed {
+                    Text("Still waiting for this step. Check your connection. If progress stays here, quit and reopen A1, then choose Speech only to retry.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if model.corePack == .ready {
                     Text("You can dictate while the rest downloads.").font(.caption)
                 }
@@ -785,6 +801,7 @@ private struct PreferencesPage: View {
                 }
             }.frame(maxWidth: 900, alignment: .leading).padding(44)
         }
+        .onChange(of: model.canInsert) { _, allowed in accessibility = allowed }
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
     }

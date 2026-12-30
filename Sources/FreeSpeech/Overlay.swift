@@ -3,8 +3,8 @@ import AppKit
 import QuartzCore
 
 enum OverlayLayout {
-    static let recordingSize = NSSize(width: 220, height: 44)
-    static let successSize = NSSize(width: 128, height: 44)
+    static let recordingSize = NSSize(width: 126, height: 34)
+    static let successSize = recordingSize
     static let statusSize = NSSize(width: 260, height: 48)
 
     static func errorText(_ message: String, draftIsSafe: Bool) -> String {
@@ -212,57 +212,36 @@ struct VoiceCapsule: View {
             .frame(width: OverlayLayout.statusSize.width, height: OverlayLayout.statusSize.height)
             .background(A1Brand.ink, in: Capsule())
         } else {
-            HStack(spacing: 12) {
-                if model.state == .success {
-                    DestinationAppIcon(
-                        image: model.activeApplicationIcon,
-                        applicationName: model.activeApplication,
-                        size: 24)
-                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
-                    Text("Inserted").font(.system(size: 15, weight: .semibold))
-                } else {
-                    Button(action: model.cancelDictation) {
-                        DestinationAppIcon(
-                            image: model.activeApplicationIcon,
-                            applicationName: model.activeApplication,
-                            size: 28)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 7, weight: .bold))
-                                    .foregroundStyle(A1Brand.ink)
-                                    .frame(width: 11, height: 11)
-                                    .background(.white, in: Circle())
-                            }
-                    }
-                    .accessibilityLabel("Cancel dictation")
-                    .help("Cancel dictation")
+            HStack(spacing: 6) {
+                Button(action: model.cancelDictation) {
+                    DestinationAppIcon(image: model.activeApplicationIcon,
+                                       applicationName: model.activeApplication, size: 19)
+                }
+                .disabled(model.state == .success)
+                .accessibilityLabel("Cancel dictation")
+                .help("Cancel dictation")
+                Group {
                     if model.isListening {
-                        VStack(alignment: .leading, spacing: 1) {
-                            if model.isHandsFree {
-                                Text("Hands-free").font(.system(size: 10, weight: .bold))
-                            }
-                            Text(model.activeStyleLabel)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.72))
-                        }
-                        LevelMeter(meter: model.meter).frame(maxWidth: .infinity, maxHeight: 30)
-                        Button(action: model.stopDictation) {
-                            Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(A1Brand.ink).frame(width: 30, height: 30)
-                                .background(Color.white, in: Circle())
-                        }.accessibilityLabel("Finish dictation")
+                        LevelMeter(meter: model.meter)
+                    } else if model.state == .success {
+                        Image(systemName: "checkmark")
                     } else {
-                        Text(model.stateLabel).font(.system(size: 15, weight: .semibold))
-                        ProcessingDots().frame(maxWidth: .infinity)
+                        ProcessingDots()
                     }
                 }
+                .frame(width: 58, height: 22)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(model.stateLabel)
+                Button(action: model.stopDictation) {
+                    Image(systemName: "stop.fill").font(.system(size: 9))
+                        .frame(width: 20, height: 20).background(.white.opacity(0.16), in: Circle())
+                }
+                .accessibilityLabel("Finish dictation")
+                .disabled(!model.isListening).opacity(model.isListening ? 1 : 0)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white)
-            .padding(.horizontal, model.state == .success ? 14 : 7)
-            .frame(
-                width: model.state == .success ? OverlayLayout.successSize.width : OverlayLayout.recordingSize.width,
-                height: OverlayLayout.recordingSize.height)
+            .frame(width: OverlayLayout.recordingSize.width, height: OverlayLayout.recordingSize.height)
             .background(A1Brand.ink, in: Capsule())
         }
     }
@@ -356,12 +335,12 @@ private struct LevelMeter: View {
     @ObservedObject var meter: AudioMeter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        HStack(alignment: .center, spacing: 3) {
+        HStack(alignment: .center, spacing: 2) {
             ForEach(0..<12, id: \.self) { index in
                 let sample = meter.samples.indices.contains(index) ? meter.samples[index] : meter.level
                 Capsule()
                     .fill(A1Brand.voiceColor(at: Double(index) / 11))
-                    .frame(width: 3, height: max(4, CGFloat(sample) * 28))
+                    .frame(width: 3, height: max(4, min(1, CGFloat(sample)) * 20))
                     .animation(reduceMotion ? nil : .linear(duration: 0.06), value: sample)
             }
         }

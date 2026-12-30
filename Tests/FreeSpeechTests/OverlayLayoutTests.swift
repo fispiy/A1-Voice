@@ -3,6 +3,7 @@ import XCTest
 
 final class OverlayLayoutTests: XCTestCase {
     func testRecordingCapsuleStaysCompact() {
+        XCTAssertEqual(OverlayLayout.recordingSize, OverlayLayout.successSize)
         XCTAssertLessThanOrEqual(OverlayLayout.recordingSize.width, 220)
         XCTAssertLessThanOrEqual(OverlayLayout.recordingSize.height, 44)
     }
