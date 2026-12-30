@@ -821,8 +821,9 @@ enum EditorEvidence {
               accepts(description, knownEditorApplication: true),
               title.components(separatedBy: " — ")[0].components(separatedBy: " - ")[0]
                 .trimmingCharacters(in: CharacterSet(charactersIn: "●•* ")) == description,
-              let language = SourceLanguage.detect(bundle: bundle, document: nil, title: title)
-        else { return false }
+              !description.isEmpty else { return false }
+        if description.hasSuffix(".c") || description.hasSuffix(".java") { return languages.isEmpty }
+        guard let language = SourceLanguage.detect(bundle: bundle, document: nil, title: title) else { return false }
         return languages.isEmpty || languages == [language]
     }
 
@@ -932,5 +933,30 @@ enum PasteEvidence {
         return after.utf16.prefix(range.location).elementsEqual(before.utf16.prefix(range.location))
             && tail.starts(with: text.utf16)
             && tail.dropFirst(text.utf16.count).elementsEqual(before.utf16.dropFirst(range.location))
+    }
+}
+
+/// Literal-only output in named C and Java source files. Never infer a variable's type.
+enum LiteralOutput {
+    static func render(_ speech: String, title: String?, document: String?) -> String? {
+        guard let title, speech.count <= 180, !speech.contains(where: { $0.isNewline }) else { return nil }
+        let name = title.components(separatedBy: " — ")[0].components(separatedBy: " - ")[0]
+            .trimmingCharacters(in: CharacterSet(charactersIn: "●•* "))
+        if let document, !document.isEmpty {
+            let path = URL(string: document)?.isFileURL == true ? URL(string: document)?.path : document
+            guard let path, path.hasPrefix("/"), (path as NSString).lastPathComponent == name else { return nil }
+        }
+        var phrase = speech.trimmingCharacters(in: .whitespaces)
+        if phrase.last == "." { phrase.removeLast() }
+        let value: String
+        if phrase.lowercased() == "print hello world" { value = "Hello World" }
+        else if phrase.lowercased().hasPrefix("print quote "), phrase.lowercased().hasSuffix(" end quote"),
+                phrase.count > 22 {
+            value = String(phrase.dropFirst(12).dropLast(10))
+        } else { return nil }
+        guard value.range(of: #"^[a-zA-Z0-9 ,.!?%-]+$"#, options: .regularExpression) != nil else { return nil }
+        if name.hasSuffix(".c") { return "puts(\"\(value)\");" }
+        if name.hasSuffix(".java") { return "System.out.println(\"\(value)\");" }
+        return nil
     }
 }

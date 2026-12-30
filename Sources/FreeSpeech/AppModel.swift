@@ -512,6 +512,16 @@ final class AppModel: ObservableObject {
                     }
                     let preference = codeLanguage == .automatic
                         ? (originalSnapshot.editorLanguageHint ?? .automatic) : codeLanguage
+                    if preference == .automatic, originalSnapshot.canPreviewCode,
+                       !originalSnapshot.requiresExplicitInsertionReview,
+                       let snippet = LiteralOutput.render(raw, title: originalSnapshot.windowTitle,
+                                                          document: originalSnapshot.documentIdentifier) {
+                        lastFinalTranscript = snippet
+                        liveTranscript = snippet
+                        await finish(snippet, sessionID: id, snapshot: originalSnapshot,
+                                     mode: .dictation, preserveCodeWhitespace: true, directVerifiedCode: true)
+                        return
+                    }
                     guard let language = SourceLanguage.detect(
                         bundle: originalSnapshot.bundleIdentifier, document: originalSnapshot.documentIdentifier,
                         title: originalSnapshot.windowTitle, preference: preference, editorContext: true) else {

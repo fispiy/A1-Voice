@@ -126,3 +126,12 @@ extension IntentArchitectureTests {
         XCTAssertFalse(go.safeForEditor(language: .go, preceding: "type Knight struct {"))
     }
 }
+
+extension IntentArchitectureTests {
+    func testLiteralOutput() {
+        XCTAssertEqual(LiteralOutput.render("Print hello world.", title: "main.c", document: nil), #"puts("Hello World");"#)
+        XCTAssertEqual(LiteralOutput.render("print quote Good morning end quote", title: "Demo.java", document: "/tmp/Demo.java"), #"System.out.println("Good morning");"#)
+        XCTAssertNil(LiteralOutput.render("print hello world", title: "main.c", document: "/tmp/Demo.java"))
+        XCTAssertNil(LiteralOutput.render("print variable", title: "main.c", document: nil))
+    }
+}
