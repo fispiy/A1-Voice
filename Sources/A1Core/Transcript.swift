@@ -35,6 +35,7 @@ public enum TranscriptCleaner {
             text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
         }
         let canonicalNames: [(String, String)] = [
+            (#"(?i)\bclaude\b"#, "Claude"),
             (#"(?i)\bchat\s*gpt\b"#, "ChatGPT"),
             (#"(?i)\bopen\s*ai\b"#, "OpenAI"),
             (#"(?i)\bgit\s*hub\b"#, "GitHub"),

@@ -1183,9 +1183,7 @@ final class AppModel: ObservableObject {
                 historyError = "A1 could not save this dictation to encrypted history."
             }
         }
-        state = .success
-        overlay?.showSuccessThenHide()
-        scheduleDismiss(after: 0.9, expected: .success, sessionID: sessionID)
+        finishQuietly()
     }
 
     private func clearPendingEdit() {

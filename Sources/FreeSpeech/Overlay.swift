@@ -224,7 +224,7 @@ struct VoiceCapsule: View {
                     if model.isListening {
                         LevelMeter(meter: model.meter)
                     } else if model.state == .success {
-                        Image(systemName: "checkmark")
+                        Color.clear
                     } else {
                         ProcessingDots()
                     }
@@ -233,8 +233,9 @@ struct VoiceCapsule: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(model.stateLabel)
                 Button(action: model.stopDictation) {
-                    Image(systemName: "stop.fill").font(.system(size: 9))
-                        .frame(width: 20, height: 20).background(.white.opacity(0.16), in: Circle())
+                    Image(systemName: "stop.fill").font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(A1Brand.ink)
+                        .frame(width: 22, height: 22).background(.white, in: Circle())
                 }
                 .accessibilityLabel("Finish dictation")
                 .disabled(!model.isListening).opacity(model.isListening ? 1 : 0)
