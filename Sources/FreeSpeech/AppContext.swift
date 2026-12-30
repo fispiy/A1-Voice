@@ -948,21 +948,6 @@ enum LiteralOutput {
         }
         var phrase = speech.trimmingCharacters(in: .whitespaces)
         if phrase.last == "." { phrase.removeLast() }
-        if name.hasSuffix(".c") {
-            let words = phrase.lowercased().replacingOccurrences(of: ",", with: " ").split(whereSeparator: \.isWhitespace)
-            let prefix = words.prefix(4)
-            if prefix.elementsEqual(["int", "integer", "less", "equals"])
-                || prefix.elementsEqual(["int", "integer", "list", "equals"])
-                || words.prefix(3).elementsEqual(["int", "list", "equals"]) {
-                let numbers = ["zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
-                               "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"]
-                let items = words.dropFirst(words[1] == "integer" ? 4 : 3)
-                let values = items.compactMap { numbers[String($0)] ?? Int32($0).map(String.init) }
-                if !values.isEmpty && values.count == items.count {
-                    return "int list[] = {\(values.joined(separator: ", "))};"
-                }
-            }
-        }
         let value: String
         if ["print hello world", "print hello, world", "print, hello world", "print, hello, world"].contains(phrase.lowercased()) { value = "Hello World" }
         else if phrase.lowercased().hasPrefix("print quote "), phrase.lowercased().hasSuffix(" end quote"),

@@ -529,7 +529,7 @@ final class AppModel: ObservableObject {
                        let literal = LiteralOutput.render(raw, title: originalSnapshot.windowTitle,
                                                           document: originalSnapshot.documentIdentifier) {
                         snippet = literal
-                        languageLabel = !literal.hasPrefix("System.out.") ? "C" : "Java"
+                        languageLabel = literal.hasPrefix("puts(") ? "C" : "Java"
                         needsReview = false
                         inferredMap = false
                     } else {
