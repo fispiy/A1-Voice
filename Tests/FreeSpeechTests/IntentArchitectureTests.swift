@@ -129,6 +129,8 @@ extension IntentArchitectureTests {
 
 extension IntentArchitectureTests {
     func testLiteralOutput() {
+        XCTAssertEqual(LiteralOutput.render("Int integer less equals one two three four.", title: "main.c", document: nil), "int list[] = {1, 2, 3, 4};")
+        XCTAssertNil(LiteralOutput.render("int list equals one apple", title: "main.c", document: nil))
         XCTAssertEqual(LiteralOutput.render("Print hello world.", title: "main.c", document: nil), #"puts("Hello World");"#)
         XCTAssertEqual(LiteralOutput.render("print quote Good morning end quote", title: "Demo.java", document: "/tmp/Demo.java"), #"System.out.println("Good morning");"#)
         XCTAssertNil(LiteralOutput.render("print hello world", title: "main.c", document: "/tmp/Demo.java"))
