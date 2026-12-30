@@ -3,6 +3,13 @@ import XCTest
 @testable import A1Voice
 
 final class IntentArchitectureTests: XCTestCase {
+    func testExplicitSpokenEqualsPairsInsertWithoutReview() {
+        let result = SourceLanguage.python.proposal("Dictionary A equals one B equals two.")
+        XCTAssertEqual(result?.text, #"dictionary = {"a": 1, "b": 2}"#)
+        XCTAssertEqual(result?.needsReview, false)
+        XCTAssertNil(SourceLanguage.python.proposal("dictionary a equals one a equals two"))
+    }
+
     func testRenamingCannotChangeCollectionKind() {
         for name in ["inventory", "player scores", "settings_by_user", "dictionary", "list", "astral flux", "z9"] {
             for pairs in ["a one b two", "A one, B two.", "A 1 and B 2"] {

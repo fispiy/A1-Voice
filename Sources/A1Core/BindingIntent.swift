@@ -45,6 +45,29 @@ enum BindingParser {
             .split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard !tokens.isEmpty, tokens.count <= 96 else { return .ambiguous }
         let lower = tokens.map { $0.lowercased() }
+        // A leading dictionary cue followed by repeated key assignments names the result "dictionary".
+        if lower.first == "dictionary" {
+            let fields = lower.dropFirst().filter { $0 != "," && $0 != "and" }
+            if fields.count >= 6, fields.count.isMultiple(of: 3) {
+                let words = Array(fields)
+                var pairs: [BindingIntent.Entry] = []
+                var keys = Set<String>()
+                for index in stride(from: 0, to: words.count, by: 3) {
+                    let key = words[index]
+                    guard words[index + 1] == "equals", validWord(key),
+                          atom(key, symbols: false) == nil, keys.insert(key).inserted,
+                          let value = atom(words[index + 2], symbols: false) else {
+                        pairs.removeAll()
+                        break
+                    }
+                    pairs.append(.init(key: key, value: value))
+                }
+                if !pairs.isEmpty {
+                    return .binding(BindingIntent(verb: .assign, words: ["dictionary"],
+                                                  value: .mapping(pairs), inferredPairs: false))
+                }
+            }
+        }
         let starts: [String: BindingIntent.Verb] = ["set": .set, "let": .local, "var": .mutable,
                                                    "variable": .variable, "const": .constant]
         let verb = starts[lower[0]] ?? .assign

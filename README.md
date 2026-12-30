@@ -49,6 +49,7 @@ Python, JavaScript, TypeScript, Swift, Rust, and Go syntax is built in and adds 
 | --- | --- |
 | “my list equals one two three” | `my_list = [1, 2, 3]` |
 | “print my list” | `print(my_list)` |
+| “dictionary A equals one B equals two” | `dictionary = {"a": 1, "b": 2}` directly in a verified editor with automatic insertion enabled |
 | “dictionary a equals a one b two” (review) | `dictionary_a = {"a": 1, "b": 2}` |
 | “define class knight” | `class Knight:` |
 | “define self init” after the class header (review) | `def __init__(self):` with class indentation |
