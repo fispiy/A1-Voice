@@ -54,11 +54,28 @@ Python, JavaScript, TypeScript, Swift, Rust, and Go syntax is built in and adds 
 | “define self init” after the class header (review) | `def __init__(self):` with class indentation |
 | “for x in range of y, new line, print x” | a two-line loop with indentation |
 
-The same spoken structures produce idiomatic syntax for the other supported languages. The optional local [VS Code fallback](integrations/vscode/a1-spoken-line/README.md) can convert a supported command that was inserted as literal speech.
+On main, “print hello world” in a named source file produces the following statements. C and Java support is limited to literal printing. Use the C standard I/O header and place Java statements inside a method.
+
+| File | Output |
+| --- | --- |
+| main.py | `print("Hello World")` |
+| main.c | `puts("Hello World");` |
+| Main.java | `System.out.println("Hello World");` |
+
+The optional local [VS Code fallback](integrations/vscode/a1-spoken-line/README.md) can convert a supported command that was inserted as literal speech.
 
 ## Benchmarks
 
-On **151 public English recordings**, running cleanup on every clip lowered word error rate by **0.34 percentage points**. Replaying a selective rule on the same recordings skipped **126 of 151** model calls and preserved half of the reduction in word edits.
+**$0 per month · 25 transcription languages · No account or cloud inference.** Start with the speech pack. Add English cleanup only if the extra processing is worth it to you.
+
+| What we measured on 151 public English clips | Result |
+| --- | --- |
+| Warm recognition time per recording | 151 ms median · 418 ms at the 95th percentile |
+| Word error rate, lower is better | 20.31% raw → 19.97% with full cleanup |
+| Character edits after cleanup | 8 clips improved · 3 worsened · 140 unchanged |
+| Extra time for cleanup | 420 ms median per recording |
+
+Recognition timing excludes startup, recording and pasting. In a separate replay, selective cleanup skipped 126 of 151 model calls and reached 20.14% word error rate.
 
 ![Cleanup off, 20.31% word error with zero calls. Selective replay, 20.14% with 25 calls. Every clip, 19.97% with 151 calls. Warm speech recognition took 151 ms median and 418 ms at p95.](assets/benchmarks/dictation-snapshot.png)
 
@@ -95,7 +112,7 @@ Run the complete release verification with `make verify`. Benchmark reproduction
 
 | Check | Latest local result |
 | --- | --- |
-| Swift suite with offline models | 163 passed · 4 skipped · 0 failed |
+| Swift suite with offline models | 166 passed · 4 skipped · 0 failed |
 | Optional VS Code extension | 23 passed |
 | Mac distribution | Swift runtime bundled · [App and DMG notarized](docs/RELEASE.md) |
 
