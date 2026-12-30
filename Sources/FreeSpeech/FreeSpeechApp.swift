@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dictationMenuItem = dictationItem
         editingMenuItem = editingItem
         menu.addItem(withTitle: "Cancel Current Dictation", action: #selector(cancelDictation), keyEquivalent: "\u{1b}")
-        menu.addItem(withTitle: "Copy Held Draft and Dismiss", action: #selector(copyHeldDraft), keyEquivalent: "")
+        menu.addItem(withTitle: "Recovery…", action: #selector(openRecovery), keyEquivalent: "")
         menu.addItem(withTitle: "Copy Recent Successful Dictation", action: #selector(copyRecentSuccess), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open A1 Voice", action: #selector(openSettings), keyEquivalent: "")
@@ -154,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleDictation() { model.toggleDictation() }
     @objc private func toggleEditing() { model.toggleEditing() }
     @objc private func cancelDictation() { model.cancelDictation() }
-    @objc private func copyHeldDraft() { model.copyPendingDraft() }
+    @objc private func openRecovery() { openSettings(); model.showingRecovery = true }
     @objc private func copyRecentSuccess() { model.copyRecentSuccess() }
 
     func showPreferences() {

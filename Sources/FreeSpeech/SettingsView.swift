@@ -97,7 +97,41 @@ struct SettingsView: View {
                 model.refreshInsertionAccess()
             }
         }
-        .onChange(of: model.pendingDraft?.id) { _, id in if id != nil { page = .home } }
+        .sheet(isPresented: $model.showingRecovery) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Recovery").font(.title2.bold())
+                    Spacer()
+                    Button("Done") { model.showingRecovery = false }.keyboardShortcut(.cancelAction)
+                }
+                ScrollView {
+                    VStack(spacing: 12) {
+                        if model.pendingDraft == nil && model.recentUnverified == nil {
+                            Text("Nothing to recover").foregroundStyle(.secondary)
+                        }
+                        if let draft = model.recentUnverified {
+                            HStack(spacing: 12) {
+                                Image(systemName: "doc.on.clipboard")
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(draft.destination).font(.headline)
+                                    Text(draft.reason + " Available for two minutes.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Copy") {
+                                    if model.copy(draft.text) { model.dismissUnverified(draft.id) }
+                                }
+                                Button("Dismiss") { model.dismissUnverified(draft.id) }
+                            }
+                            .padding(14).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 11))
+                        }
+                        ForEach(model.heldDrafts.items) { draft in
+                            HeldDraftCard(model: model, draft: draft)
+                        }
+                    }
+                }
+            }.padding(22).frame(width: 540, height: 400)
+        }
     }
 
     private func refreshPermissions() {
@@ -158,33 +192,6 @@ private struct HomePage: View {
                 if model.installStep != nil || model.installIssue != nil {
                     DownloadControl(model: model)
                 }
-                if let draft = model.recentUnverified {
-                    HStack(spacing: 12) {
-                        Image(systemName: "doc.on.clipboard")
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Check the paste in " + draft.destination).font(.headline)
-                            Text("A1 could not verify this paste. A copy is available for two minutes.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Copy again") {
-                            if model.copy(draft.text) { model.dismissUnverified(draft.id) }
-                        }
-                        Button("Dismiss") { model.dismissUnverified(draft.id) }
-                    }
-                    .padding(14).background(A1Brand.fill, in: RoundedRectangle(cornerRadius: 11))
-                }
-                if let draft = model.pendingDraft {
-                    HeldDraftCard(model: model, draft: draft)
-                    if model.heldDrafts.items.count > 1 {
-                        DisclosureGroup("Earlier held drafts (\(model.heldDrafts.items.count - 1))") {
-                            ForEach(Array(model.heldDrafts.items.dropFirst())) { previous in
-                                HeldDraftCard(model: model, draft: previous)
-                            }
-                        }
-                    }
-                }
-
                 HStack(spacing: 14) {
                     CompactPicker(title: "Language") {
                         Picker("Language", selection: $model.speechLanguage) {
@@ -317,7 +324,7 @@ private struct HeldDraftCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(draft.outcome == .uncertain ? "Check " + draft.destination + " before copying" : "Draft held for " + draft.destination).font(.system(size: 17, weight: .semibold))
+                Text(draft.outcome == .uncertain ? "Check " + draft.destination + " before copying" : draft.destination).font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Text(draft.reason).font(.caption).foregroundStyle(.secondary)
             }

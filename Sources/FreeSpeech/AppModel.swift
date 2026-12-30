@@ -184,7 +184,8 @@ final class AppModel: ObservableObject {
     private func saveLocalDraft(_ text: String, reason: String) {
         heldDrafts.hold(PendingDraft(text: text, outcome: .held, reason: reason,
             destination: "A1 Voice", createdAt: Date()))
-        showNotice("Draft ready in A1")
+        finishQuietly()
+        showingRecovery = true
     }
     private let asr = LocalASREngine()
     private let cleanup = LocalCleanupEngine()
@@ -275,6 +276,7 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @Published var showingRecovery = false
     @Published var showingPreferences = false
     @Published private(set) var speechProgress: SpeechInstallProgress?
     private var speechInstallID: UUID?
@@ -492,22 +494,28 @@ final class AppModel: ObservableObject {
                    codeTemplatesEnabled, selectedProfile == .automatic || selectedProfile == .code,
                    originalSnapshot.potentialCodeTarget || selectedProfile == .code {
                     performanceTrace?.mark(.cleanupSkipped)
-                    @MainActor func recover(_ reason: String) {
+                    @MainActor func recover(_ reason: String) async {
+                        if originalSnapshot.editorControl, originalSnapshot.canPreviewCode,
+                           !(confirmBrowserInsertions && originalSnapshot.requiresExplicitInsertionReview) {
+                            await self.finish(raw, sessionID: id, snapshot: originalSnapshot,
+                                mode: .dictation, preserveCodeWhitespace: true, directVerifiedCode: true)
+                            return
+                        }
                         self.holdDraft(raw, outcome: .held, reason: reason, snapshot: originalSnapshot)
-                        self.showNotice("Draft in A1 · " + reason)
+                        self.finishQuietly()
                     }
                     guard originalSnapshot.editorControl else {
-                        recover("Check editor focus")
+                        await recover("Check editor focus")
                         return
                     }
                     guard transcription.requestedLanguage == .automatic || transcription.requestedLanguage == .english else {
-                        recover("English commands only")
+                        await recover("English commands only")
                         return
                     }
                     guard originalSnapshot.editorLanguages.count <= 1,
                           codeLanguage == .automatic || originalSnapshot.editorLanguageHint == nil
                             || originalSnapshot.editorLanguageHint == codeLanguage else {
-                        recover("Conflicting languages")
+                        await recover("Conflicting languages")
                         return
                     }
                     let preference = codeLanguage == .automatic
@@ -528,17 +536,17 @@ final class AppModel: ObservableObject {
                         guard let language = SourceLanguage.detect(
                             bundle: originalSnapshot.bundleIdentifier, document: originalSnapshot.documentIdentifier,
                             title: originalSnapshot.windowTitle, preference: preference, editorContext: true) else {
-                            recover("Check source language")
+                            await recover("Check source language")
                             return
                         }
                         guard let proposal = language.proposal(raw, preceding: originalSnapshot.contextBefore) else {
-                            recover("Unclear code command")
+                            await recover("Unclear code command")
                             return
                         }
                         // The old header renderer can propose invalid source fragments.
                         // Fail closed until these constructs have structured scope checks.
                         guard proposal.safeForEditor(language: language, preceding: originalSnapshot.contextBefore) else {
-                            recover("Check syntax or scope")
+                            await recover("Check syntax or scope")
                             return
                         }
                         snippet = proposal.text
@@ -754,7 +762,7 @@ final class AppModel: ObservableObject {
               let destination = pendingInsertionSnapshot else { return }
         holdDraft(text, outcome: .held, reason: "Saved for editing in A1", snapshot: destination)
         clearPendingInsertion()
-        showNotice("Saved in A1 Home")
+        finishQuietly()
     }
 
     func approvePendingInsertion() {
@@ -936,7 +944,10 @@ final class AppModel: ObservableObject {
         cancelDelayedUI()
         pipelineTask?.cancel()
         pipelineTask = nil
-        guard !heldDrafts.isFull else { showNotice("Review held drafts in A1"); return }
+        if heldDrafts.isFull && requestedMode != .dictation {
+            showNotice("Open Recovery from the A1 menu")
+            return
+        }
         guard pendingEditReplacement == nil else { showNotice("Finish reviewing the edit first"); return }
         guard pendingInsertionText == nil else { showNotice("Finish reviewing the draft first"); return }
         guard corePack == .ready else { showNotice("Finish setup in A1 Voice"); return }
@@ -1141,15 +1152,18 @@ final class AppModel: ObservableObject {
     /// The editor may have pasted successfully. Never retry or promise success.
     private func markUnverified(_ text: String, destination: String) {
         performanceTrace?.mark(.pasteUnverified)
+        retainTemporary(PendingDraft(text: text, outcome: .uncertain,
+            reason: "Check the field before copying.", destination: destination, createdAt: Date()))
+        finishQuietly()
+    }
+
+    private func retainTemporary(_ item: PendingDraft) {
         unverifiedExpiry?.cancel()
-        let item = PendingDraft(text: text, outcome: .uncertain,
-            reason: "Check the field before copying.", destination: destination, createdAt: Date())
         recentUnverified = item
         let id = item.id
         let expiry = DispatchWorkItem { [weak self] in self?.dismissUnverified(id) }
         unverifiedExpiry = expiry
         DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: expiry)
-        showNotice("Check the pasted text")
     }
 
     private func completeSuccess(_ final: String, sessionID: UUID) {
@@ -1193,6 +1207,11 @@ final class AppModel: ObservableObject {
         _ text: String, outcome: PendingDraft.Outcome, reason: String,
         snapshot: AppContextSnapshot
     ) {
+        if heldDrafts.isFull {
+            retainTemporary(PendingDraft(text: text, outcome: outcome, reason: reason,
+                                         destination: snapshot.applicationName, createdAt: Date()))
+            return
+        }
         performanceTrace?.mark(.draftPresented)
         heldDrafts.hold(PendingDraft(
             text: text, outcome: outcome, reason: reason,
@@ -1201,6 +1220,7 @@ final class AppModel: ObservableObject {
 
     private func fail(_ message: String, showsDraftActions: Bool = false) {
         performanceTrace?.mark(.failed)
+        if showsDraftActions { finishQuietly(); return }
         cancelDelayedUI()
         errorShowsDraftActions = showsDraftActions
         state = .error(message); overlay?.show()
@@ -1223,6 +1243,10 @@ final class AppModel: ObservableObject {
 
     private func dismissSilently() {
         performanceTrace?.mark(.noSpeech)
+        finishQuietly()
+    }
+
+    private func finishQuietly() {
         cancelDelayedUI()
         activeSessionID = nil
         holdSessionID = nil
